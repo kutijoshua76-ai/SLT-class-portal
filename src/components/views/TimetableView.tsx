@@ -10,29 +10,40 @@ import {
   Clock,
   Copy,
   MapPin,
+  Megaphone,
   MessageSquareText,
   MoreVertical,
   Sparkles,
   User,
 } from "lucide-react";
-import type { LectureAnnouncementRecord, StudentRecord } from "@/lib/types";
+import type {
+  ImportantNotice,
+  LectureAnnouncementRecord,
+  StudentRecord,
+  WeeklyTimetableData,
+} from "@/lib/types";
 import type { PortalTab } from "./HomeView";
 import { StudentAvatar } from "../StudentAvatar";
+import { WeeklyTimetableTable } from "../WeeklyTimetableTable";
 
 interface TimetableViewProps {
   lectures: LectureAnnouncementRecord[];
+  timetable: WeeklyTimetableData;
+  notices: ImportantNotice[];
   student: StudentRecord | null;
   onNavigate: (tab: PortalTab) => void;
 }
 
 export function TimetableView({
   lectures,
+  timetable,
+  notices,
   student,
   onNavigate,
 }: TimetableViewProps) {
   const [viewMode, setViewMode] = useState<
-    "ALL" | "LIVE" | "ARCHIVED" | "COURSES"
-  >("ALL");
+    "TIMETABLE" | "LIVE" | "ARCHIVED" | "COURSES"
+  >("TIMETABLE");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const visibleLectures = lectures.filter((l) => {
@@ -41,11 +52,29 @@ export function TimetableView({
     return l.status === "PUBLISHED" || l.status === "ARCHIVED";
   });
 
+  // Merge courses from Weekly Timetable + Lecture Broadcasts for Course Directory
+  const timetableCourses = timetable.days.flatMap((d) =>
+    timetable.timeSlots
+      .map((slot) => {
+        const c = d.slots[slot];
+        if (!c) return null;
+        return {
+          course_code: c.course_code,
+          course_title: c.course_title,
+          lecturer: c.lecturer,
+          venue: c.location,
+          time: `${d.day} (${slot})`,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  );
+
   const courseDirectory = Array.from(
     new Map(
-      lectures
-        .flatMap((l) => l.courses)
-        .map((c) => [c.course_code.trim().toUpperCase(), c])
+      [...timetableCourses, ...lectures.flatMap((l) => l.courses)].map((c) => [
+        `${c.course_code.trim().toUpperCase()}-${c.time}`,
+        c,
+      ])
     ).values()
   );
 
@@ -83,13 +112,13 @@ export function TimetableView({
             Lecture Updates
           </h1>
           <p className="text-[11px] font-semibold text-purple-600">
-            Daily Broadcast • 8:00 PM WAT
+            Weekly Timetable &amp; Live Notices
           </p>
         </div>
         <button
           type="button"
           onClick={() =>
-            setViewMode((prev) => (prev === "COURSES" ? "ALL" : "COURSES"))
+            setViewMode((prev) => (prev === "COURSES" ? "TIMETABLE" : "COURSES"))
           }
           title="Toggle Course Directory"
           className="w-10 h-10 rounded-full bg-white shadow-xs border border-slate-100 flex items-center justify-center text-slate-700 hover:text-purple-700 cursor-pointer"
@@ -98,22 +127,41 @@ export function TimetableView({
         </button>
       </div>
 
-      {/* 2x2 Soft Pastel Icon Cards (Exact Left Screen 4-Tile Color Layout) */}
+      {/* 2x2 Quick Filter Tiles */}
       <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setViewMode("TIMETABLE")}
+          className={`rounded-2xl p-3.5 text-left border transition cursor-pointer shadow-xs ${
+            viewMode === "TIMETABLE"
+              ? "brand-gradient text-white border-purple-500"
+              : "bg-gradient-to-br from-orange-50/70 to-white text-slate-900 border-slate-100"
+          }`}
+        >
+          <div className="w-8 h-8 rounded-full bg-orange-500 text-white flex items-center justify-center mb-2">
+            <CalendarClock className="w-4 h-4" />
+          </div>
+          <p className="text-xs font-extrabold">Weekly Timetable</p>
+          <p className="text-[10px] opacity-75">General schedule &amp; venues</p>
+        </button>
+
         <button
           type="button"
           onClick={() => setViewMode("LIVE")}
           className={`rounded-2xl p-3.5 text-left border transition cursor-pointer shadow-xs ${
             viewMode === "LIVE"
               ? "brand-gradient text-white border-purple-500"
-              : "bg-gradient-to-br from-orange-50/70 to-white text-slate-900 border-slate-100"
+              : "bg-gradient-to-br from-sky-50/70 to-white text-slate-900 border-slate-100"
           }`}
         >
-          <div className="w-8 h-8 rounded-full bg-orange-500 text-white flex items-center justify-center mb-2">
+          <div className="w-8 h-8 rounded-full bg-blue-500 text-white flex items-center justify-center mb-2">
             <MessageSquareText className="w-4 h-4" />
           </div>
           <p className="text-xs font-extrabold">Latest Broadcasts</p>
-          <p className="text-[10px] opacity-75">Active lecture schedule</p>
+          <p className="text-[10px] opacity-75">
+            {lectures.filter((l) => l.status === "PUBLISHED").length} update(s) •{" "}
+            {notices.length} notice(s)
+          </p>
         </button>
 
         <button
@@ -122,15 +170,15 @@ export function TimetableView({
           className={`rounded-2xl p-3.5 text-left border transition cursor-pointer shadow-xs ${
             viewMode === "COURSES"
               ? "brand-gradient text-white border-purple-500"
-              : "bg-gradient-to-br from-sky-50/70 to-white text-slate-900 border-slate-100"
+              : "bg-gradient-to-br from-purple-50/80 to-white text-slate-900 border-slate-100"
           }`}
         >
-          <div className="w-8 h-8 rounded-full bg-blue-500 text-white flex items-center justify-center mb-2">
+          <div className="w-8 h-8 rounded-full bg-[#a855f7] text-white flex items-center justify-center mb-2">
             <BookOpen className="w-4 h-4" />
           </div>
           <p className="text-xs font-extrabold">Course Directory</p>
           <p className="text-[10px] opacity-75">
-            {courseDirectory.length} announced course(s)
+            {courseDirectory.length} slot(s) listed
           </p>
         </button>
 
@@ -140,73 +188,98 @@ export function TimetableView({
           className={`rounded-2xl p-3.5 text-left border transition cursor-pointer shadow-xs ${
             viewMode === "ARCHIVED"
               ? "brand-gradient text-white border-purple-500"
-              : "bg-gradient-to-br from-purple-50/80 to-white text-slate-900 border-slate-100"
+              : "bg-gradient-to-br from-emerald-50/70 to-white text-slate-900 border-slate-100"
           }`}
         >
-          <div className="w-8 h-8 rounded-full bg-[#a855f7] text-white flex items-center justify-center mb-2">
+          <div className="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center mb-2">
             <Archive className="w-4 h-4" />
           </div>
           <p className="text-xs font-extrabold">Archived Updates</p>
           <p className="text-[10px] opacity-75">Previous class broadcasts</p>
         </button>
-
-        <button
-          type="button"
-          onClick={() => setViewMode("ALL")}
-          className={`rounded-2xl p-3.5 text-left border transition cursor-pointer shadow-xs ${
-            viewMode === "ALL"
-              ? "brand-gradient text-white border-purple-500"
-              : "bg-gradient-to-br from-emerald-50/70 to-white text-slate-900 border-slate-100"
-          }`}
-        >
-          <div className="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center mb-2">
-            <Clock className="w-4 h-4" />
-          </div>
-          <p className="text-xs font-extrabold">All Feed (8 PM WAT)</p>
-          <p className="text-[10px] opacity-75">Complete timetable channel</p>
-        </button>
       </div>
 
-      {/* Course Directory OR Chat-Style Broadcast Feed */}
-      {viewMode === "COURSES" ? (
+      {/* Important Governor Notices Section (Always visible at top of Timetable/Updates) */}
+      {notices.length > 0 && (
+        <div className="space-y-2">
+          {notices.slice(0, 3).map((n) => (
+            <div
+              key={n.id}
+              className={`rounded-2xl p-3.5 border flex items-start gap-2.5 shadow-2xs ${
+                n.priority === "URGENT"
+                  ? "bg-red-50 border-red-200 text-red-900"
+                  : "bg-white border-purple-200 text-slate-900"
+              }`}
+            >
+              <div
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                  n.priority === "URGENT"
+                    ? "bg-red-600 text-white"
+                    : "brand-gradient text-white"
+                }`}
+              >
+                <Megaphone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold">{n.title}</p>
+                  <span className="text-[10px] text-slate-400 shrink-0">
+                    {new Date(n.createdAt).toLocaleString("en-NG", {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "Africa/Lagos",
+                    })}
+                  </span>
+                </div>
+                <p className="text-xs opacity-85 mt-0.5 leading-relaxed">
+                  {n.message}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Main Selected View */}
+      {viewMode === "TIMETABLE" ? (
+        <WeeklyTimetableTable timetable={timetable} />
+      ) : viewMode === "COURSES" ? (
         <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold text-slate-900">
-              Announced Course Directory
+              SLT Geology Course Directory
             </h2>
             <span className="text-[11px] font-bold text-purple-700">
-              {courseDirectory.length} Course(s)
+              {courseDirectory.length} Slot(s)
             </span>
           </div>
 
-          {courseDirectory.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-6">
-              Courses appear here automatically as the Class Governor posts lecture announcements.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {courseDirectory.map((c) => (
-                <div
-                  key={c.course_code}
-                  className="rounded-2xl bg-[#f7f6fa] p-3 border border-purple-100 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-slate-900 truncate">
-                      {c.course_code} — {c.course_title}
-                    </p>
-                    <p className="text-[11px] text-slate-600 mt-0.5">
-                      {c.lecturer || "Lecturer TBA"} • {c.venue || "Venue TBA"} •{" "}
-                      {c.time}
-                    </p>
-                  </div>
+          <div className="space-y-2">
+            {courseDirectory.map((c, idx) => (
+              <div
+                key={`${c.course_code}-${idx}`}
+                className="rounded-2xl bg-[#f7f6fa] p-3 border border-purple-100 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 truncate">
+                    {c.course_code} — {c.course_title}
+                  </p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">
+                    {c.lecturer || "Lecturer TBA"} •{" "}
+                    <span className={c.venue ? "font-bold text-emerald-700" : ""}>
+                      {c.venue || "Location TBA"}
+                    </span>{" "}
+                    • {c.time}
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
         <div className="space-y-3 min-h-[240px]">
-          {/* Right-aligned Lavender Summary Bubble (Exact Left Screen Chat Bubble Style) */}
           <div className="flex items-center justify-end gap-2">
             <div className="rounded-2xl rounded-br-sm bg-[#e9d8fd] text-slate-900 px-3.5 py-2 text-xs font-semibold shadow-2xs">
               SLT Geology Official Channel • 8:00 PM WAT
@@ -221,10 +294,10 @@ export function TimetableView({
               </div>
               <div className="flex-1 rounded-2xl rounded-tl-sm bg-white p-5 shadow-xs border border-slate-100 space-y-1.5">
                 <p className="text-sm font-bold text-slate-900">
-                  No lecture updates in this view yet
+                  No additional broadcasts in this tab yet
                 </p>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Only verified lectures entered by the Class Governor appear here. Scheduled updates publish automatically daily at 8:00 PM WAT.
+                  Check the Weekly Timetable tab for your full Monday–Thursday schedule and lecture locations.
                 </p>
               </div>
             </div>
@@ -279,11 +352,11 @@ export function TimetableView({
                             {course.lecturer || "TBA"}
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                            {course.venue || "TBA"}
+                            <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                            {course.venue || "Location TBA"}
                           </span>
                           <span className="inline-flex items-center gap-1 font-semibold text-purple-700">
-                            <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                            <Clock className="w-3.5 h-3.5 text-purple-600" />
                             {course.time}
                           </span>
                         </div>

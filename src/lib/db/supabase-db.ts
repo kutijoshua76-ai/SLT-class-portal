@@ -3,14 +3,17 @@ import bcrypt from "bcryptjs";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_PORTAL_CONFIG,
+  DEFAULT_WEEKLY_TIMETABLE,
   MASTER_GOVERNOR_EMAIL,
   type AdminRecord,
   type AuditLogRecord,
+  type ImportantNotice,
   type LectureAnnouncementRecord,
   type PaymentSubmissionRecord,
   type PortalConfig,
   type PublicLedgerStudent,
   type StudentRecord,
+  type WeeklyTimetableData,
 } from "@/lib/types";
 import type {
   AdminWithAuth,
@@ -777,6 +780,75 @@ export const supabaseDb: PortalDatabase = {
       publishedCount: dueIds.length,
       archivedCount: prevPublished?.length ?? 0,
     };
+  },
+
+  async getWeeklyTimetable(): Promise<WeeklyTimetableData> {
+    const supabase = getClient();
+    const { data } = await supabase
+      .from("portal_settings")
+      .select("value")
+      .eq("key", "weekly_timetable")
+      .maybeSingle();
+    if (!data?.value) return DEFAULT_WEEKLY_TIMETABLE;
+    return data.value as WeeklyTimetableData;
+  },
+
+  async saveWeeklyTimetable(data: WeeklyTimetableData): Promise<WeeklyTimetableData> {
+    const supabase = getClient();
+    const now = new Date().toISOString();
+    const next: WeeklyTimetableData = { ...data, updatedAt: now };
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "weekly_timetable",
+      value: next,
+      updated_at: now,
+    });
+    if (error) throw new Error(error.message);
+    return next;
+  },
+
+  async listImportantNotices(): Promise<ImportantNotice[]> {
+    const supabase = getClient();
+    const { data } = await supabase
+      .from("portal_settings")
+      .select("value")
+      .eq("key", "important_notices")
+      .maybeSingle();
+    if (!data?.value || !Array.isArray(data.value)) return [];
+    return data.value as ImportantNotice[];
+  },
+
+  async createImportantNotice(input): Promise<ImportantNotice> {
+    const supabase = getClient();
+    const current = await this.listImportantNotices();
+    const now = new Date().toISOString();
+    const item: ImportantNotice = {
+      id: crypto.randomUUID(),
+      title: input.title.trim(),
+      message: input.message.trim(),
+      priority: input.priority,
+      createdAt: now,
+      createdBy: input.createdBy,
+    };
+    const next = [item, ...current].slice(0, 50);
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "important_notices",
+      value: next,
+      updated_at: now,
+    });
+    if (error) throw new Error(error.message);
+    return item;
+  },
+
+  async deleteImportantNotice(id: string): Promise<void> {
+    const supabase = getClient();
+    const current = await this.listImportantNotices();
+    const next = current.filter((n) => n.id !== id);
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "important_notices",
+      value: next,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
   },
 
   async logAudit(entry): Promise<void> {

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Archive,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Database,
@@ -14,7 +15,10 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
+  Megaphone,
   Plus,
+  Save,
   Send,
   Settings,
   ShieldCheck,
@@ -24,15 +28,19 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  DEFAULT_WEEKLY_TIMETABLE,
   MASTER_GOVERNOR_EMAIL,
   type AdminPermissions,
   type AdminRecord,
   type AuditLogRecord,
+  type ImportantNotice,
   type LectureAnnouncementRecord,
   type LectureCourseItem,
   type PaymentSubmissionRecord,
   type PortalConfig,
   type PublicLedgerStudent,
+  type TimetableCell,
+  type WeeklyTimetableData,
 } from "@/lib/types";
 import type { DashboardStats } from "@/lib/db/interface";
 
@@ -108,6 +116,22 @@ export function GovernorView({
   const [lecMode, setLecMode] = useState<"SCHEDULE_8PM" | "PUBLISH_NOW" | "DRAFT">("SCHEDULE_8PM");
   const [editingLectureId, setEditingLectureId] = useState<string | null>(null);
 
+  // Editable Weekly Timetable & Important Notices state
+  const [timetable, setTimetable] = useState<WeeklyTimetableData>(DEFAULT_WEEKLY_TIMETABLE);
+  const [editingCell, setEditingCell] = useState<{
+    dayIndex: number;
+    slot: string;
+    cell: TimetableCell;
+  } | null>(null);
+  const [savingTimetable, setSavingTimetable] = useState(false);
+  const [notifyOnTableSave, setNotifyOnTableSave] = useState(true);
+  const [tableBroadcastNote, setTableBroadcastNote] = useState("");
+  const [notices, setNotices] = useState<ImportantNotice[]>([]);
+  const [noticeTitle, setNoticeTitle] = useState("");
+  const [noticeMessage, setNoticeMessage] = useState("");
+  const [noticePriority, setNoticePriority] = useState<"GENERAL" | "URGENT">("GENERAL");
+  const [postingNotice, setPostingNotice] = useState(false);
+
   // Settings, Assistants & Logs
   const [accountNameInput, setAccountNameInput] = useState(config.accountName);
   const [welcomeInput, setWelcomeInput] = useState(config.welcomeMessage);
@@ -140,13 +164,15 @@ export function GovernorView({
 
   async function loadAllAdminData() {
     if (!admin) return;
-    const [payRes, stuRes, lecRes, setRes] = await Promise.all([
+    const [payRes, stuRes, lecRes, setRes, ttRes, notRes] = await Promise.all([
       fetch(`/api/governor/payments${subFilter === "PENDING" ? "?status=PENDING" : ""}`, {
         cache: "no-store",
       }),
       fetch("/api/governor/students", { cache: "no-store" }),
       fetch("/api/governor/lectures", { cache: "no-store" }),
       fetch("/api/governor/settings", { cache: "no-store" }),
+      fetch("/api/governor/timetable", { cache: "no-store" }),
+      fetch("/api/governor/notices", { cache: "no-store" }),
     ]);
 
     if (payRes.ok) {
@@ -166,6 +192,14 @@ export function GovernorView({
       const d = await setRes.json();
       setAuditLogs(d.logs || []);
       if (d.backendMode) setBackendMode(d.backendMode);
+    }
+    if (ttRes.ok) {
+      const d = await ttRes.json();
+      if (d.timetable) setTimetable(d.timetable);
+    }
+    if (notRes.ok) {
+      const d = await notRes.json();
+      setNotices(d.notices || []);
     }
     if (admin.role === "GOVERNOR") {
       const asstRes = await fetch("/api/governor/assistants", { cache: "no-store" });
@@ -504,6 +538,114 @@ export function GovernorView({
       );
       await loadAllAdminData();
       onRefreshSummary();
+    }
+  }
+
+  // Weekly Timetable Editing & Publishing
+  async function handleSaveTimetable(nextTable: WeeklyTimetableData, notifyAll: boolean) {
+    setSavingTimetable(true);
+    try {
+      const res = await fetch("/api/governor/timetable", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          timetable: nextTable,
+          notifyUsers: notifyAll,
+          notifyMessage: tableBroadcastNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify("err", data.error || "Failed to save weekly timetable");
+        return;
+      }
+      setTimetable(data.timetable);
+      setTableBroadcastNote("");
+      notify(
+        "ok",
+        notifyAll
+          ? "Weekly Timetable saved & all portal users notified!"
+          : "Weekly Timetable saved."
+      );
+      await loadAllAdminData();
+      onRefreshSummary();
+    } finally {
+      setSavingTimetable(false);
+    }
+  }
+
+  function handleApplyCellEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCell) return;
+    const { dayIndex, slot, cell } = editingCell;
+    const updatedDays = timetable.days.map((d, idx) => {
+      if (idx !== dayIndex) return d;
+      const isEmpty = !cell.course_code.trim() && !cell.course_title.trim();
+      return {
+        ...d,
+        slots: {
+          ...d.slots,
+          [slot]: isEmpty
+            ? null
+            : {
+                course_code: cell.course_code.trim(),
+                course_title: cell.course_title.trim(),
+                lecturer: cell.lecturer.trim(),
+                location: cell.location.trim(),
+              },
+        },
+      };
+    });
+    setTimetable({ ...timetable, days: updatedDays });
+    setEditingCell(null);
+    notify("ok", `Updated ${timetable.days[dayIndex].day} (${slot}) — click Save Table to publish.`);
+  }
+
+  function handleClearCell(dayIndex: number, slot: string) {
+    const updatedDays = timetable.days.map((d, idx) =>
+      idx === dayIndex ? { ...d, slots: { ...d.slots, [slot]: null } } : d
+    );
+    setTimetable({ ...timetable, days: updatedDays });
+    setEditingCell(null);
+  }
+
+  function handleAddFridayRow() {
+    if (timetable.days.some((d) => d.day === "FRIDAY")) return;
+    const emptySlots: Record<string, TimetableCell | null> = {};
+    for (const s of timetable.timeSlots) emptySlots[s] = null;
+    setTimetable({
+      ...timetable,
+      days: [...timetable.days, { day: "FRIDAY", slots: emptySlots }],
+    });
+  }
+
+  // Important Class Updates / Notices
+  async function handlePostNotice(e: React.FormEvent) {
+    e.preventDefault();
+    setPostingNotice(true);
+    try {
+      const res = await fetch("/api/governor/notices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: noticeTitle,
+          message: noticeMessage,
+          priority: noticePriority,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify("err", data.error || "Failed to publish notice");
+        return;
+      }
+      setNoticeTitle("");
+      setNoticeMessage("");
+      setNoticePriority("GENERAL");
+      notify("ok", "Important update published — all portal users notified immediately!");
+      await loadAllAdminData();
+      onRefreshSummary();
+    } finally {
+      setPostingNotice(false);
     }
   }
 
@@ -1179,9 +1321,342 @@ export function GovernorView({
         </div>
       )}
 
-      {/* TAB 3: LECTURE ANNOUNCEMENTS & 8 PM SCHEDULER */}
+      {/* TAB 3: WEEKLY TIMETABLE EDITOR, IMPORTANT NOTICES & LECTURE BROADCASTS */}
       {tab === "lectures" && (
         <div className="space-y-4">
+          {/* 1. Interactive Editable General Weekly Timetable */}
+          <div className="rounded-3xl bg-white p-4 shadow-xs border border-purple-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <CalendarDays className="w-4 h-4 text-purple-600" />
+                  Editable Weekly Timetable &amp; Lecture Locations
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Tap any cell below to add/edit its Lecture Location (Venue), Course, or Lecturer.
+                </p>
+              </div>
+              {!timetable.days.some((d) => d.day === "FRIDAY") && (
+                <button
+                  type="button"
+                  onClick={handleAddFridayRow}
+                  className="rounded-full bg-purple-50 border border-purple-200 px-2.5 py-1 text-[10px] font-bold text-purple-800 cursor-pointer"
+                >
+                  + Add Friday
+                </button>
+              )}
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-purple-100">
+              <table className="w-full min-w-[660px] border-collapse text-center">
+                <thead>
+                  <tr className="bg-[#1e1b4b] text-white text-[10px] font-extrabold">
+                    <th className="py-2 px-2.5 text-left sticky left-0 bg-[#1e1b4b] z-10">
+                      DAY
+                    </th>
+                    {timetable.timeSlots.map((slot) => (
+                      <th key={slot} className="py-2 px-2 border-l border-white/10">
+                        {slot}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-purple-100 text-[10px]">
+                  {timetable.days.map((dayRow, dayIndex) => (
+                    <tr
+                      key={dayRow.day}
+                      className={dayIndex % 2 === 0 ? "bg-[#f5f3ff]/60" : "bg-white"}
+                    >
+                      <td className="py-2.5 px-2.5 text-left font-extrabold text-white bg-purple-700 sticky left-0 z-10 whitespace-nowrap">
+                        {dayRow.day}
+                      </td>
+                      {timetable.timeSlots.map((slot) => {
+                        const cell = dayRow.slots[slot];
+                        return (
+                          <td
+                            key={slot}
+                            className="p-1.5 border-l border-purple-100 align-top min-w-[105px]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCell({
+                                  dayIndex,
+                                  slot,
+                                  cell: cell
+                                    ? { ...cell }
+                                    : {
+                                        course_code: "",
+                                        course_title: "",
+                                        lecturer: "",
+                                        location: "",
+                                      },
+                                })
+                              }
+                              className="w-full h-full rounded-xl p-1.5 hover:bg-purple-100/70 transition text-center cursor-pointer"
+                            >
+                              {cell ? (
+                                <div className="space-y-0.5">
+                                  <p className="font-extrabold text-slate-900 leading-tight">
+                                    {cell.course_code}
+                                  </p>
+                                  <p className="text-[9px] text-slate-600 leading-tight">
+                                    {cell.course_title}
+                                  </p>
+                                  <span
+                                    className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold mt-0.5 ${
+                                      cell.location
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    <MapPin className="w-2.5 h-2.5" />
+                                    {cell.location || "Add Venue"}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 text-xs font-bold">
+                                  + Add
+                                </span>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Inline Cell Editor Modal/Card */}
+            {editingCell && (
+              <form
+                onSubmit={handleApplyCellEdit}
+                className="rounded-2xl bg-purple-50 border border-purple-300 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-extrabold text-slate-900">
+                    Edit {timetable.days[editingCell.dayIndex].day} • {editingCell.slot}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setEditingCell(null)}
+                    className="text-[11px] font-bold text-slate-500 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-emerald-800 mb-1">
+                    Lecture Location / Hall (Where lecture will be held)
+                  </label>
+                  <input
+                    type="text"
+                    value={editingCell.cell.location}
+                    onChange={(e) =>
+                      setEditingCell({
+                        ...editingCell,
+                        cell: { ...editingCell.cell, location: e.target.value },
+                      })
+                    }
+                    placeholder="e.g., SLT Lecture Hall 2 / Geology Lab / ETF Hall"
+                    className="w-full rounded-xl bg-white border border-emerald-300 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={editingCell.cell.course_code}
+                    onChange={(e) =>
+                      setEditingCell({
+                        ...editingCell,
+                        cell: { ...editingCell.cell, course_code: e.target.value },
+                      })
+                    }
+                    placeholder="Course Code (e.g., GEY 325)"
+                    className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={editingCell.cell.lecturer}
+                    onChange={(e) =>
+                      setEditingCell({
+                        ...editingCell,
+                        cell: { ...editingCell.cell, lecturer: e.target.value },
+                      })
+                    }
+                    placeholder="Lecturer (e.g., Dr. Akinola)"
+                    className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <input
+                  type="text"
+                  value={editingCell.cell.course_title}
+                  onChange={(e) =>
+                    setEditingCell({
+                      ...editingCell,
+                      cell: { ...editingCell.cell, course_title: e.target.value },
+                    })
+                  }
+                  placeholder="Course Title (e.g., Igneous Petrology)"
+                  className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs"
+                />
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 rounded-xl brand-gradient text-white py-2 text-xs font-bold cursor-pointer"
+                  >
+                    Apply to Table
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleClearCell(editingCell.dayIndex, editingCell.slot)
+                    }
+                    className="rounded-xl bg-red-50 text-red-600 border border-red-200 px-3 py-2 text-xs font-bold cursor-pointer"
+                  >
+                    Clear Slot
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="space-y-2 pt-1">
+              <input
+                type="text"
+                value={tableBroadcastNote}
+                onChange={(e) => setTableBroadcastNote(e.target.value)}
+                placeholder="Optional notification summary (e.g., Added venues for Monday & Tuesday lectures)"
+                className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs"
+              />
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notifyOnTableSave}
+                  onChange={(e) => setNotifyOnTableSave(e.target.checked)}
+                  className="w-4 h-4 rounded accent-purple-600"
+                />
+                <span>Notify all portal users immediately on save</span>
+              </label>
+              <button
+                type="button"
+                disabled={savingTimetable}
+                onClick={() => handleSaveTimetable(timetable, notifyOnTableSave)}
+                className="w-full rounded-2xl brand-gradient text-white py-3 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save className="w-4 h-4" />
+                {savingTimetable
+                  ? "Saving Timetable..."
+                  : notifyOnTableSave
+                  ? "Save Weekly Timetable & Notify All Users"
+                  : "Save Weekly Timetable"}
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Post Important General Class Update / Notice */}
+          <form
+            onSubmit={handlePostNotice}
+            className="rounded-3xl bg-white p-4 shadow-xs border border-slate-200/80 space-y-3"
+          >
+            <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+              <Megaphone className="w-4 h-4 text-purple-600" />
+              Post Important Class Update / Notice
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Immediately sends a live notification &amp; banner to all portal users.
+            </p>
+
+            <input
+              type="text"
+              value={noticeTitle}
+              onChange={(e) => setNoticeTitle(e.target.value)}
+              placeholder="Update Title (e.g., Practical Class Venue / Urgent Class Meeting)"
+              className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs"
+              required
+            />
+            <textarea
+              value={noticeMessage}
+              onChange={(e) => setNoticeMessage(e.target.value)}
+              placeholder="Write the full important update for the class..."
+              rows={2}
+              className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs"
+              required
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              {(["GENERAL", "URGENT"] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setNoticePriority(p)}
+                  className={`rounded-xl py-2 text-xs font-bold border cursor-pointer ${
+                    noticePriority === p
+                      ? p === "URGENT"
+                        ? "bg-red-600 text-white border-red-600"
+                        : "brand-gradient text-white border-purple-600"
+                      : "bg-[#f7f6fa] text-slate-600 border-slate-200"
+                  }`}
+                >
+                  {p === "URGENT" ? "Urgent Notice" : "General Update"}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              disabled={postingNotice}
+              className="w-full rounded-2xl brand-gradient text-white py-3 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {postingNotice ? "Publishing..." : "Publish & Notify All Students Now"}
+            </button>
+
+            {notices.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <p className="text-xs font-bold text-slate-600">
+                  Active Class Notices ({notices.length})
+                </p>
+                {notices.slice(0, 5).map((n) => (
+                  <div
+                    key={n.id}
+                    className="rounded-xl bg-[#f7f6fa] px-3 py-2 flex items-start justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900 truncate">
+                        {n.priority === "URGENT" ? "[URGENT] " : ""}
+                        {n.title}
+                      </p>
+                      <p className="text-[11px] text-slate-500 line-clamp-1">
+                        {n.message}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(
+                          `/api/governor/notices?id=${encodeURIComponent(n.id)}`,
+                          { method: "DELETE" }
+                        );
+                        await loadAllAdminData();
+                        onRefreshSummary();
+                      }}
+                      className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+
+          {/* 3. Multi-Course Daily 8:00 PM WAT Lecture Broadcasts */}
           <form
             onSubmit={handleSaveLecture}
             className="rounded-3xl bg-white p-4 shadow-xs border border-slate-200/80 space-y-3"

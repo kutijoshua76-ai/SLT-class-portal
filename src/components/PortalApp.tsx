@@ -3,19 +3,25 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  BellRing,
   CalendarDays,
   CreditCard,
   Home,
   Shield,
   Sparkles,
   UserCircle2,
+  X,
 } from "lucide-react";
 import {
   DEFAULT_PORTAL_CONFIG,
+  DEFAULT_WEEKLY_TIMETABLE,
   type AdminRecord,
+  type ImportantNotice,
   type LectureAnnouncementRecord,
   type PortalConfig,
+  type PortalNotificationItem,
   type StudentRecord,
+  type WeeklyTimetableData,
 } from "@/lib/types";
 import type { DashboardStats } from "@/lib/db/interface";
 import { HomeView, type PortalTab } from "./views/HomeView";
@@ -24,12 +30,17 @@ import { ClassDuesView } from "./views/ClassDuesView";
 import { ProfileView } from "./views/ProfileView";
 import { PhotoOnboardingModal } from "./PhotoOnboardingModal";
 
+const SEEN_NOTIF_STORAGE_KEY = "slt_geology_seen_notifications";
+
 interface PortalAppProps {
   initialConfig: PortalConfig;
   initialStats: DashboardStats;
   initialStudent: StudentRecord | null;
   initialAdmin: AdminRecord | null;
   initialLectures: LectureAnnouncementRecord[];
+  initialTimetable: WeeklyTimetableData;
+  initialNotices: ImportantNotice[];
+  initialNotifications: PortalNotificationItem[];
 }
 
 export function PortalApp({
@@ -38,14 +49,103 @@ export function PortalApp({
   initialStudent,
   initialAdmin,
   initialLectures,
+  initialTimetable,
+  initialNotices,
+  initialNotifications,
 }: PortalAppProps) {
   const [activeTab, setActiveTab] = useState<PortalTab>("home");
-  const [config, setConfig] = useState<PortalConfig>(initialConfig || DEFAULT_PORTAL_CONFIG);
+  const [config, setConfig] = useState<PortalConfig>(
+    initialConfig || DEFAULT_PORTAL_CONFIG
+  );
   const [stats, setStats] = useState<DashboardStats>(initialStats);
   const [student, setStudent] = useState<StudentRecord | null>(initialStudent);
   const [admin, setAdmin] = useState<AdminRecord | null>(initialAdmin);
-  const [lectures, setLectures] = useState<LectureAnnouncementRecord[]>(initialLectures);
+  const [lectures, setLectures] =
+    useState<LectureAnnouncementRecord[]>(initialLectures);
+  const [timetable, setTimetable] = useState<WeeklyTimetableData>(
+    initialTimetable || DEFAULT_WEEKLY_TIMETABLE
+  );
+  const [notices, setNotices] = useState<ImportantNotice[]>(initialNotices || []);
+  const [notifications, setNotifications] = useState<PortalNotificationItem[]>(
+    initialNotifications || []
+  );
+
   const [showPhotoPrompt, setShowPhotoPrompt] = useState(false);
+  const [liveToast, setLiveToast] = useState<PortalNotificationItem | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const evaluateNotifications = useCallback(
+    (incoming: PortalNotificationItem[]) => {
+      if (!incoming || incoming.length === 0) {
+        setUnreadCount(0);
+        return;
+      }
+      try {
+        const raw = localStorage.getItem(SEEN_NOTIF_STORAGE_KEY);
+        const seenIds: string[] = raw ? JSON.parse(raw) : [];
+        const seenSet = new Set(seenIds);
+        const unseen = incoming.filter((n) => !seenSet.has(n.id));
+        setUnreadCount(unseen.length);
+
+        if (unseen.length > 0) {
+          const newest = unseen[0];
+          setLiveToast(newest);
+          // Optional native browser notification if user previously granted permission
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            try {
+              new Notification(`SLT Geology Update: ${newest.title}`, {
+                body: newest.body,
+                icon: "/slt-logo.jpg",
+              });
+            } catch {
+              // ignore browser notification errors
+            }
+          }
+        }
+      } catch {
+        setUnreadCount(incoming.length);
+      }
+    },
+    []
+  );
+
+  const markAllNotificationsSeen = useCallback(() => {
+    try {
+      const ids = notifications.map((n) => n.id);
+      localStorage.setItem(SEEN_NOTIF_STORAGE_KEY, JSON.stringify(ids));
+      setUnreadCount(0);
+      setLiveToast(null);
+    } catch {
+      setUnreadCount(0);
+      setLiveToast(null);
+    }
+  }, [notifications]);
+
+  const dismissSingleToast = useCallback((id: string) => {
+    try {
+      const raw = localStorage.getItem(SEEN_NOTIF_STORAGE_KEY);
+      const seenIds: string[] = raw ? JSON.parse(raw) : [];
+      if (!seenIds.includes(id)) {
+        seenIds.unshift(id);
+        localStorage.setItem(
+          SEEN_NOTIF_STORAGE_KEY,
+          JSON.stringify(seenIds.slice(0, 100))
+        );
+      }
+    } catch {
+      // ignore
+    }
+    setLiveToast(null);
+    setUnreadCount((c) => Math.max(0, c - 1));
+  }, []);
+
+  useEffect(() => {
+    evaluateNotifications(notifications);
+  }, [notifications, evaluateNotifications]);
 
   const refreshSummary = useCallback(async () => {
     try {
@@ -55,12 +155,21 @@ export function PortalApp({
       if (data.config) setConfig(data.config);
       if (data.stats) setStats(data.stats);
       if (data.lectures) setLectures(data.lectures);
+      if (data.timetable) setTimetable(data.timetable);
+      if (data.notices) setNotices(data.notices);
+      if (data.notifications) setNotifications(data.notifications);
       setStudent(data.student ?? null);
       setAdmin(data.admin ?? null);
     } catch {
       // ignore transient refresh failure
     }
   }, []);
+
+  // Poll every 12 seconds so all users receive Governor updates & notifications immediately
+  useEffect(() => {
+    const timer = setInterval(refreshSummary, 12000);
+    return () => clearInterval(timer);
+  }, [refreshSummary]);
 
   const handleStudentLogin = useCallback(
     (loggedIn: StudentRecord, isNewActivation = false) => {
@@ -79,25 +188,10 @@ export function PortalApp({
           }
         }
       }
-      fetch("/api/portal/summary", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!data) return;
-          if (data.config) setConfig(data.config);
-          if (data.stats) setStats(data.stats);
-          if (data.lectures) setLectures(data.lectures);
-        })
-        .catch(() => undefined);
+      refreshSummary();
     },
-    []
+    [refreshSummary]
   );
-
-  // Poll gently while student has PENDING dues so ID Card unlocks automatically after Governor approval
-  useEffect(() => {
-    if (student?.payment_status !== "PENDING") return;
-    const timer = setInterval(refreshSummary, 8000);
-    return () => clearInterval(timer);
-  }, [student?.payment_status, refreshSummary]);
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -108,6 +202,47 @@ export function PortalApp({
 
   return (
     <div className="min-h-screen bg-[#f7f6fa] pb-28 sm:pb-32">
+      {/* Instant Broadcast Notification Banner for All Portal Users */}
+      {liveToast && (
+        <div className="sticky top-2 z-50 px-4 pt-2">
+          <div className="max-w-xl mx-auto rounded-2xl bg-[#1e1b4b] text-white p-3.5 shadow-xl border border-purple-400/50 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full brand-gradient flex items-center justify-center shrink-0 mt-0.5">
+                <BellRing className="w-4 h-4 text-white" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-purple-200">
+                  {liveToast.priority === "URGENT"
+                    ? "Urgent Governor Update"
+                    : "New Portal Update"}
+                </p>
+                <p className="text-xs font-extrabold truncate">{liveToast.title}</p>
+                <p className="text-[11px] text-purple-100 line-clamp-2 mt-0.5">
+                  {liveToast.body}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissSingleToast(liveToast.id);
+                    setActiveTab("timetable");
+                  }}
+                  className="mt-1.5 rounded-full bg-white text-purple-800 px-3 py-1 text-[10px] font-extrabold cursor-pointer"
+                >
+                  Open Lecture Updates →
+                </button>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissSingleToast(liveToast.id)}
+              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Visible ONLY when Governor / Admin is already authenticated */}
       {admin && (
         <div className="bg-[#1e1b4b] text-white border-b border-purple-400/30">
@@ -126,7 +261,7 @@ export function PortalApp({
         </div>
       )}
 
-      {/* Desktop Top Strip (Public) */}
+      {/* Desktop Top Strip */}
       <div className="hidden md:block bg-white border-b border-purple-100">
         <div className="max-w-3xl mx-auto px-5 py-2 flex items-center justify-between text-[11px]">
           <span className="font-bold tracking-wider text-purple-700">
@@ -146,6 +281,11 @@ export function PortalApp({
             stats={stats}
             student={student}
             lectures={lectures}
+            timetable={timetable}
+            notices={notices}
+            notifications={notifications}
+            unreadCount={unreadCount}
+            onMarkNotificationsRead={markAllNotificationsSeen}
             onNavigate={setActiveTab}
             onStudentLogin={handleStudentLogin}
           />
@@ -154,6 +294,8 @@ export function PortalApp({
         {activeTab === "timetable" && (
           <TimetableView
             lectures={lectures}
+            timetable={timetable}
+            notices={notices}
             student={student}
             onNavigate={setActiveTab}
           />
@@ -236,7 +378,6 @@ export function PortalApp({
             })}
           </div>
 
-          {/* Detached Right Circular Floating Button (Exact Mockup Sparkle FAB -> ID Card / Quick Action) */}
           <button
             type="button"
             onClick={() => setActiveTab("profile")}

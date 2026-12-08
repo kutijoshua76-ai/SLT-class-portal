@@ -5,10 +5,12 @@ import bcrypt from "bcryptjs";
 import { generateUniqueIdCode } from "@/lib/utils/id-code";
 import {
   DEFAULT_PORTAL_CONFIG,
+  DEFAULT_WEEKLY_TIMETABLE,
   MASTER_GOVERNOR_EMAIL,
   type AdminPermissions,
   type AdminRecord,
   type AuditLogRecord,
+  type ImportantNotice,
   type LectureAnnouncementRecord,
   type LectureCourseItem,
   type LectureStatus,
@@ -16,6 +18,7 @@ import {
   type PortalConfig,
   type PublicLedgerStudent,
   type StudentRecord,
+  type WeeklyTimetableData,
 } from "@/lib/types";
 import type {
   AdminWithAuth,
@@ -937,6 +940,63 @@ export const localSqliteDb: PortalDatabase = {
     }
 
     return { publishedCount: dueRows.length, archivedCount };
+  },
+
+  async getWeeklyTimetable(): Promise<WeeklyTimetableData> {
+    const db = getSqlite();
+    const row = db
+      .prepare("SELECT value FROM portal_settings WHERE key = ?")
+      .get("weekly_timetable") as { value: string } | undefined;
+    if (!row) return DEFAULT_WEEKLY_TIMETABLE;
+    return JSON.parse(row.value) as WeeklyTimetableData;
+  },
+
+  async saveWeeklyTimetable(data: WeeklyTimetableData): Promise<WeeklyTimetableData> {
+    const db = getSqlite();
+    const now = new Date().toISOString();
+    const next: WeeklyTimetableData = { ...data, updatedAt: now };
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("weekly_timetable", JSON.stringify(next), now);
+    return next;
+  },
+
+  async listImportantNotices(): Promise<ImportantNotice[]> {
+    const db = getSqlite();
+    const row = db
+      .prepare("SELECT value FROM portal_settings WHERE key = ?")
+      .get("important_notices") as { value: string } | undefined;
+    if (!row) return [];
+    return JSON.parse(row.value) as ImportantNotice[];
+  },
+
+  async createImportantNotice(input): Promise<ImportantNotice> {
+    const db = getSqlite();
+    const current = await this.listImportantNotices();
+    const now = new Date().toISOString();
+    const item: ImportantNotice = {
+      id: crypto.randomUUID(),
+      title: input.title.trim(),
+      message: input.message.trim(),
+      priority: input.priority,
+      createdAt: now,
+      createdBy: input.createdBy,
+    };
+    const next = [item, ...current].slice(0, 50);
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("important_notices", JSON.stringify(next), now);
+    return item;
+  },
+
+  async deleteImportantNotice(id: string): Promise<void> {
+    const db = getSqlite();
+    const current = await this.listImportantNotices();
+    const next = current.filter((n) => n.id !== id);
+    const now = new Date().toISOString();
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("important_notices", JSON.stringify(next), now);
   },
 
   async logAudit(entry): Promise<void> {

@@ -2,26 +2,32 @@
 
 import { useState } from "react";
 import {
+  AlertTriangle,
   Bell,
+  BellRing,
   BookOpen,
+  CalendarDays,
   CheckCircle2,
   ChevronRight,
   Clock,
   GraduationCap,
   MapPin,
+  Megaphone,
   MessageCircle,
   Phone,
   Search,
   SlidersHorizontal,
   Sparkles,
   Users,
-  AlertTriangle,
   X,
 } from "lucide-react";
 import type {
+  ImportantNotice,
   LectureAnnouncementRecord,
   PortalConfig,
+  PortalNotificationItem,
   StudentRecord,
+  WeeklyTimetableData,
 } from "@/lib/types";
 import type { DashboardStats } from "@/lib/db/interface";
 import { StudentAuthCard } from "../StudentAuthCard";
@@ -34,6 +40,11 @@ interface HomeViewProps {
   stats: DashboardStats;
   student: StudentRecord | null;
   lectures: LectureAnnouncementRecord[];
+  timetable: WeeklyTimetableData;
+  notices: ImportantNotice[];
+  notifications: PortalNotificationItem[];
+  unreadCount: number;
+  onMarkNotificationsRead: () => void;
   onNavigate: (tab: PortalTab) => void;
   onStudentLogin: (student: StudentRecord, isNewActivation?: boolean) => void;
 }
@@ -43,15 +54,44 @@ export function HomeView({
   stats,
   student,
   lectures,
+  timetable,
+  notices,
+  notifications,
+  unreadCount,
+  onMarkNotificationsRead,
   onNavigate,
   onStudentLogin,
 }: HomeViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [showAuthBox, setShowAuthBox] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
 
   const publishedLectures = lectures.filter((l) => l.status === "PUBLISHED");
   const activeFeed = publishedLectures.length > 0 ? publishedLectures : lectures;
+
+  // Also include courses from the General Weekly Timetable in Home search & preview!
+  const timetableCourses = timetable.days.flatMap((d) =>
+    timetable.timeSlots
+      .map((slot) => {
+        const cell = d.slots[slot];
+        if (!cell) return null;
+        return { day: d.day, slot, ...cell };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  );
+
+  const filteredTimetableCourses = timetableCourses.filter((c) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      c.course_code.toLowerCase().includes(q) ||
+      c.course_title.toLowerCase().includes(q) ||
+      c.lecturer.toLowerCase().includes(q) ||
+      c.location.toLowerCase().includes(q) ||
+      c.day.toLowerCase().includes(q)
+    );
+  });
 
   const filteredLectures = activeFeed.filter((item) => {
     if (!searchQuery.trim()) return true;
@@ -68,11 +108,24 @@ export function HomeView({
     );
   });
 
+  async function enableBrowserAlerts() {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setPushStatus("Browser alerts active in-app.");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setPushStatus(
+      perm === "granted"
+        ? "Push alerts enabled!"
+        : "In-app notification banner remains active."
+    );
+  }
+
   const firstName = student ? student.full_name.split(" ")[0] : "Geologist";
 
   return (
     <div className="space-y-4">
-      {/* Top Bar (Exact Center Screen Header: Avatar left, Sliders + Bell right) */}
+      {/* Top Bar */}
       <div className="flex items-center justify-between pt-1">
         <button
           type="button"
@@ -99,13 +152,25 @@ export function HomeView({
           </button>
           <button
             type="button"
-            onClick={() => setShowNotifications((v) => !v)}
+            onClick={() => {
+              const next = !showNotifications;
+              setShowNotifications(next);
+              if (next && unreadCount > 0) {
+                onMarkNotificationsRead();
+              }
+            }}
             title="Notifications"
             className="relative w-10 h-10 rounded-full bg-white shadow-xs border border-slate-100 flex items-center justify-center text-slate-700 hover:text-purple-700 transition cursor-pointer"
           >
             <Bell className="w-4 h-4" />
-            {(publishedLectures.length > 0 || student) && (
-              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#a855f7]" />
+            {unreadCount > 0 ? (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center px-1">
+                {unreadCount}
+              </span>
+            ) : (
+              notifications.length > 0 && (
+                <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#a855f7]" />
+              )
             )}
           </button>
         </div>
@@ -114,18 +179,32 @@ export function HomeView({
       {/* Live Notification Center Drawer */}
       {showNotifications && (
         <div className="rounded-3xl bg-white p-4 shadow-md border border-purple-200 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700">
-              Portal Notifications
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-purple-700 flex items-center gap-1.5">
+              <BellRing className="w-3.5 h-3.5" />
+              Live Updates &amp; Notifications
             </h3>
-            <button
-              type="button"
-              onClick={() => setShowNotifications(false)}
-              className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={enableBrowserAlerts}
+                className="rounded-full bg-purple-100 text-purple-800 px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+              >
+                Enable Alerts
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNotifications(false)}
+                className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
+
+          {pushStatus && (
+            <p className="text-[11px] font-semibold text-emerald-700">{pushStatus}</p>
+          )}
 
           {student && (
             <button
@@ -149,32 +228,39 @@ export function HomeView({
             </button>
           )}
 
-          {publishedLectures.length > 0 ? (
-            publishedLectures.slice(0, 2).map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => {
-                  setShowNotifications(false);
-                  onNavigate("timetable");
-                }}
-                className="w-full text-left rounded-2xl bg-[#f7f6fa] p-3 text-xs hover:bg-purple-50 transition cursor-pointer"
-              >
-                <p className="font-extrabold text-slate-900">{l.title}</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {l.courses.length} course(s) announced • Tap to view details
-                </p>
-              </button>
-            ))
+          {notifications.length > 0 ? (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {notifications.slice(0, 6).map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    setShowNotifications(false);
+                    onNavigate("timetable");
+                  }}
+                  className="w-full text-left rounded-2xl bg-[#f7f6fa] p-3 text-xs hover:bg-purple-50 transition cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-900">{n.title}</span>
+                    {n.priority === "URGENT" && (
+                      <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[9px] font-extrabold">
+                        URGENT
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-0.5">{n.body}</p>
+                </button>
+              ))}
+            </div>
           ) : (
             <p className="text-xs text-slate-500 py-1">
-              Official lecture announcements publish automatically at 8:00 PM WAT daily.
+              No extra broadcasts yet — view the General Weekly Timetable under Lecture Updates.
             </p>
           )}
         </div>
       )}
 
-      {/* Greeting (Exact Reference Typography) */}
+      {/* Greeting */}
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
           Hello, {firstName}
@@ -184,7 +270,31 @@ export function HomeView({
         </p>
       </div>
 
-      {/* Featured Purple Gradient Banner Card (Exact Reference Banner Geometry + Sparkles) */}
+      {/* Latest Important Governor Notice Banner (if any posted) */}
+      {notices.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onNavigate("timetable")}
+          className={`w-full text-left rounded-2xl p-3.5 border flex items-start gap-2.5 cursor-pointer transition ${
+            notices[0].priority === "URGENT"
+              ? "bg-red-50 border-red-200 text-red-900"
+              : "bg-[#efe7fd] border-purple-200 text-purple-950"
+          }`}
+        >
+          <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-purple-700" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-extrabold truncate">
+              {notices[0].priority === "URGENT" ? "URGENT: " : ""}
+              {notices[0].title}
+            </p>
+            <p className="text-[11px] opacity-85 line-clamp-2 mt-0.5">
+              {notices[0].message}
+            </p>
+          </div>
+        </button>
+      )}
+
+      {/* Featured Purple Gradient Banner Card */}
       <div className="relative overflow-hidden rounded-3xl brand-gradient text-white p-4 sm:p-5 shadow-[0_12px_28px_rgba(147,51,234,0.28)]">
         <Sparkles className="w-5 h-5 text-white/40 absolute right-4 top-3 pointer-events-none" />
         <Sparkles className="w-3.5 h-3.5 text-white/30 absolute right-10 bottom-3 pointer-events-none" />
@@ -254,7 +364,7 @@ export function HomeView({
         />
       )}
 
-      {/* Search Bar (Exact "Q | Search..." + Right Circle Button in Mockup) */}
+      {/* Search Bar */}
       <div className="flex items-center gap-2.5">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -341,92 +451,134 @@ export function HomeView({
         </button>
       </div>
 
-      {/* Latest Lecture Updates Section (Exact "My Courses" Card Styling from Mockup) */}
+      {/* My Courses & General Weekly Timetable Preview */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold text-slate-900">
-            My Courses &amp; Updates
+            My Courses &amp; Timetable
           </h2>
           <button
             type="button"
             onClick={() => onNavigate("timetable")}
-            className="inline-flex items-center gap-0.5 text-xs font-bold text-slate-500 hover:text-purple-700 cursor-pointer"
+            className="inline-flex items-center gap-0.5 text-xs font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
           >
-            View All
+            Full Timetable
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {filteredLectures.length === 0 ? (
+        {/* Show latest published announcements first if any, plus timetable courses */}
+        {filteredLectures.slice(0, 2).map((announcement) => {
+          const primaryCourse = announcement.courses[0];
+          return (
+            <button
+              key={announcement.id}
+              type="button"
+              onClick={() => onNavigate("timetable")}
+              className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-slate-100 hover:border-purple-200 transition cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                    {primaryCourse?.course_title || announcement.title}
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                    {primaryCourse?.course_code || "SLT GEOLOGY"}
+                    {announcement.courses.length > 1
+                      ? ` (+${announcement.courses.length - 1} more)`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center gap-3">
+                <div className="flex-1 h-1.5 rounded-full bg-purple-100 overflow-hidden">
+                  <div className="h-full w-3/4 rounded-full bg-[#a855f7]" />
+                </div>
+                <span className="text-[10px] font-bold text-purple-700 shrink-0">
+                  UPDATE
+                </span>
+              </div>
+
+              {primaryCourse && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-2">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-purple-600" />
+                    {primaryCourse.time}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    {primaryCourse.venue || "Location TBA"}
+                  </span>
+                </div>
+              )}
+            </button>
+          );
+        })}
+
+        {filteredTimetableCourses.slice(0, 3).map((c, idx) => (
+          <button
+            key={`${c.day}-${c.slot}-${idx}`}
+            type="button"
+            onClick={() => onNavigate("timetable")}
+            className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-slate-100 hover:border-purple-200 transition cursor-pointer"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                  {c.course_title}
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                  {c.course_code}
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <CalendarDays className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center gap-3">
+              <div className="flex-1 h-1.5 rounded-full bg-purple-100 overflow-hidden">
+                <div className="h-full w-2/3 rounded-full bg-[#a855f7]" />
+              </div>
+              <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                {c.day}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-2">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-purple-600" />
+                {c.slot}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold ${
+                  c.location ? "text-emerald-700" : "text-slate-400"
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                {c.location || "Location TBA"}
+              </span>
+              {c.lecturer && <span>• {c.lecturer}</span>}
+            </div>
+          </button>
+        ))}
+
+        {filteredTimetableCourses.length === 0 && filteredLectures.length === 0 && (
           <div className="rounded-3xl bg-white p-5 border border-slate-100 shadow-xs text-center space-y-2">
             <BookOpen className="w-7 h-7 text-purple-400 mx-auto" />
             <p className="text-sm font-bold text-slate-900">
-              No lecture updates published yet
+              No matching courses found
             </p>
-            <p className="text-xs text-slate-500">
-              Official announcements added by the Class Governor publish automatically daily at{" "}
-              <span className="font-bold text-purple-700">8:00 PM WAT</span>.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredLectures.slice(0, 3).map((announcement) => {
-              const primaryCourse = announcement.courses[0];
-              return (
-                <button
-                  key={announcement.id}
-                  type="button"
-                  onClick={() => onNavigate("timetable")}
-                  className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-slate-100 hover:border-purple-200 transition cursor-pointer"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                        {primaryCourse?.course_title || announcement.title}
-                      </h3>
-                      <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                        {primaryCourse?.course_code || "SLT GEOLOGY"}
-                        {announcement.courses.length > 1
-                          ? ` (+${announcement.courses.length - 1} more)`
-                          : ""}
-                      </p>
-                    </div>
-
-                    <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
-                      <GraduationCap className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Purple Progress Bar matching reference card bar */}
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="flex-1 h-1.5 rounded-full bg-purple-100 overflow-hidden">
-                      <div className="h-full w-3/4 rounded-full bg-[#a855f7]" />
-                    </div>
-                    <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                      {announcement.status === "PUBLISHED" ? "LIVE" : "ARCHIVED"}
-                    </span>
-                  </div>
-
-                  {primaryCourse && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-2">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-purple-600" />
-                        {primaryCourse.time}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                        {primaryCourse.venue || "Venue TBA"}
-                      </span>
-                    </div>
-                  )}
-                </button>
-              );
-            })}
           </div>
         )}
       </div>
 
-      {/* Upcoming Deadlines / Class Dues Contact Card */}
+      {/* Class Dues & Contact Card */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold text-slate-900">

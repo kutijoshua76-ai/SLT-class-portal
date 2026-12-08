@@ -107,6 +107,138 @@ export interface AuditLogRecord {
   created_at: string;
 }
 
+export interface TimetableCell {
+  course_code: string;
+  course_title: string;
+  lecturer: string;
+  location: string;
+}
+
+export interface TimetableDayRow {
+  day: string;
+  slots: Record<string, TimetableCell | null>;
+}
+
+export interface WeeklyTimetableData {
+  title: string;
+  subtitle: string;
+  timeSlots: string[];
+  days: TimetableDayRow[];
+  updatedAt: string;
+  notifyMessage?: string;
+}
+
+export interface ImportantNotice {
+  id: string;
+  title: string;
+  message: string;
+  priority: "URGENT" | "GENERAL";
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface PortalNotificationItem {
+  id: string;
+  kind: "LECTURE" | "TIMETABLE" | "NOTICE";
+  priority: "URGENT" | "GENERAL";
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
+export const DEFAULT_WEEKLY_TIMETABLE: WeeklyTimetableData = {
+  title: "WEEKLY TIMETABLE",
+  subtitle: "SLT GEOLOGY • GENERAL LECTURE UPDATE",
+  timeSlots: ["7:30", "8-10", "10-12", "12-2", "2-4", "4-6"],
+  days: [
+    {
+      day: "MONDAY",
+      slots: {
+        "7:30": null,
+        "8-10": {
+          course_code: "EKSU-GEY 327 / EKSU-STG 305",
+          course_title: "Igneous Petrology",
+          lecturer: "Dr. Akinola",
+          location: "",
+        },
+        "10-12": null,
+        "12-2": null,
+        "2-4": {
+          course_code: "GEY 325 / GEY 313",
+          course_title: "Structural Geology",
+          lecturer: "Prof. Olaolorun",
+          location: "",
+        },
+        "4-6": null,
+      },
+    },
+    {
+      day: "TUESDAY",
+      slots: {
+        "7:30": {
+          course_code: "AGP 331 / GEY 331",
+          course_title: "Principles of Geophysics",
+          lecturer: "",
+          location: "",
+        },
+        "8-10": null,
+        "10-12": null,
+        "12-2": null,
+        "2-4": {
+          course_code: "EKSU-GEY 329 / EKSU-STG 323",
+          course_title: "Sedimentary Petrology",
+          lecturer: "",
+          location: "",
+        },
+        "4-6": {
+          course_code: "AGP 331 / GEY 331",
+          course_title: "Principles of Geophysics",
+          lecturer: "",
+          location: "",
+        },
+      },
+    },
+    {
+      day: "WEDNESDAY",
+      slots: {
+        "7:30": null,
+        "8-10": null,
+        "10-12": null,
+        "12-2": null,
+        "2-4": null,
+        "4-6": null,
+      },
+    },
+    {
+      day: "THURSDAY",
+      slots: {
+        "7:30": null,
+        "8-10": {
+          course_code: "EKSU-GEY 327 / EKSU-STG 305",
+          course_title: "Igneous Petrology",
+          lecturer: "Dr. Akinola",
+          location: "",
+        },
+        "10-12": {
+          course_code: "GEY 323 / EKSU-STG 319",
+          course_title: "Introductory Geochemistry",
+          lecturer: "Prof. Akinyemi",
+          location: "",
+        },
+        "12-2": {
+          course_code: "EKSU-GEY 329 / EKSU-STG 323",
+          course_title: "Sedimentary Petrology",
+          lecturer: "Prof. Aluramu",
+          location: "",
+        },
+        "2-4": null,
+        "4-6": null,
+      },
+    },
+  ],
+  updatedAt: "2026-12-08T00:00:00.000Z",
+};
+
 export interface SessionPayload {
   sub: string;
   type: "STUDENT" | "ADMIN";

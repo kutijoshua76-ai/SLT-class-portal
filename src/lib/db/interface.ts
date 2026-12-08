@@ -3,6 +3,7 @@ import type {
   AdminRecord,
   AdminRole,
   AuditLogRecord,
+  ImportantNotice,
   LectureAnnouncementRecord,
   LectureCourseItem,
   LectureStatus,
@@ -10,6 +11,7 @@ import type {
   PortalConfig,
   PublicLedgerStudent,
   StudentRecord,
+  WeeklyTimetableData,
 } from "@/lib/types";
 
 export interface StudentWithAuth extends StudentRecord {
@@ -126,6 +128,18 @@ export interface PortalDatabase {
   ): Promise<LectureAnnouncementRecord>;
   deleteLectureAnnouncement(id: string): Promise<void>;
   publishDueLectures(nowIso: string): Promise<{ publishedCount: number; archivedCount: number }>;
+
+  // Weekly Timetable & Important Updates
+  getWeeklyTimetable(): Promise<WeeklyTimetableData>;
+  saveWeeklyTimetable(data: WeeklyTimetableData): Promise<WeeklyTimetableData>;
+  listImportantNotices(): Promise<ImportantNotice[]>;
+  createImportantNotice(input: {
+    title: string;
+    message: string;
+    priority: "URGENT" | "GENERAL";
+    createdBy: string;
+  }): Promise<ImportantNotice>;
+  deleteImportantNotice(id: string): Promise<void>;
 
   // Audit & Backup
   logAudit(entry: {
