@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/publish-lectures",
+      "schedule": "0 19 * * *"
+    }
+  ]
+}
