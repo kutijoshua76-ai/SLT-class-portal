@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   BellRing,
@@ -9,6 +9,7 @@ import {
   Home,
   Shield,
   Sparkles,
+  Trash2,
   UserCircle2,
   X,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import { CgpaView } from "./views/CgpaView";
 import { PhotoOnboardingModal } from "./PhotoOnboardingModal";
 
 const SEEN_NOTIF_STORAGE_KEY = "slt_geology_seen_notifications";
+const DISMISSED_NOTIF_STORAGE_KEY = "slt_geology_dismissed_notifications";
 
 interface PortalAppProps {
   initialConfig: PortalConfig;
@@ -74,11 +76,31 @@ export function PortalApp({
   const [showPhotoPrompt, setShowPhotoPrompt] = useState(false);
   const [liveToast, setLiveToast] = useState<PortalNotificationItem | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DISMISSED_NOTIF_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setDismissedIds(parsed);
+      }
+    } catch {
+      // ignore localStorage read failures
+    }
+  }, []);
+
+  const visibleNotifications = useMemo(() => {
+    if (dismissedIds.length === 0) return notifications;
+    const dismissedSet = new Set(dismissedIds);
+    return notifications.filter((n) => !dismissedSet.has(n.id));
+  }, [notifications, dismissedIds]);
 
   const evaluateNotifications = useCallback(
     (incoming: PortalNotificationItem[]) => {
       if (!incoming || incoming.length === 0) {
         setUnreadCount(0);
+        setLiveToast(null);
         return;
       }
       try {
@@ -106,6 +128,8 @@ export function PortalApp({
               // ignore browser notification errors
             }
           }
+        } else {
+          setLiveToast(null);
         }
       } catch {
         setUnreadCount(incoming.length);
@@ -116,15 +140,19 @@ export function PortalApp({
 
   const markAllNotificationsSeen = useCallback(() => {
     try {
-      const ids = notifications.map((n) => n.id);
-      localStorage.setItem(SEEN_NOTIF_STORAGE_KEY, JSON.stringify(ids));
+      const raw = localStorage.getItem(SEEN_NOTIF_STORAGE_KEY);
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      const merged = Array.from(
+        new Set([...visibleNotifications.map((n) => n.id), ...existing])
+      ).slice(0, 200);
+      localStorage.setItem(SEEN_NOTIF_STORAGE_KEY, JSON.stringify(merged));
       setUnreadCount(0);
       setLiveToast(null);
     } catch {
       setUnreadCount(0);
       setLiveToast(null);
     }
-  }, [notifications]);
+  }, [visibleNotifications]);
 
   const dismissSingleToast = useCallback((id: string) => {
     try {
@@ -134,19 +162,55 @@ export function PortalApp({
         seenIds.unshift(id);
         localStorage.setItem(
           SEEN_NOTIF_STORAGE_KEY,
-          JSON.stringify(seenIds.slice(0, 100))
+          JSON.stringify(seenIds.slice(0, 200))
         );
       }
     } catch {
       // ignore
     }
-    setLiveToast(null);
+    setLiveToast((prev) => (prev?.id === id ? null : prev));
     setUnreadCount((c) => Math.max(0, c - 1));
   }, []);
 
+  const deleteNotification = useCallback((id: string) => {
+    setDismissedIds((prev) => {
+      const next = prev.includes(id) ? prev : [id, ...prev].slice(0, 200);
+      try {
+        localStorage.setItem(DISMISSED_NOTIF_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    dismissSingleToast(id);
+  }, [dismissSingleToast]);
+
+  const clearAllNotifications = useCallback(() => {
+    const allIds = notifications.map((n) => n.id);
+    setDismissedIds((prev) => {
+      const next = Array.from(new Set([...allIds, ...prev])).slice(0, 200);
+      try {
+        localStorage.setItem(DISMISSED_NOTIF_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    try {
+      const raw = localStorage.getItem(SEEN_NOTIF_STORAGE_KEY);
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      const merged = Array.from(new Set([...allIds, ...existing])).slice(0, 200);
+      localStorage.setItem(SEEN_NOTIF_STORAGE_KEY, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+    setUnreadCount(0);
+    setLiveToast(null);
+  }, [notifications]);
+
   useEffect(() => {
-    evaluateNotifications(notifications);
-  }, [notifications, evaluateNotifications]);
+    evaluateNotifications(visibleNotifications);
+  }, [visibleNotifications, evaluateNotifications]);
 
   const refreshSummary = useCallback(async () => {
     try {
@@ -233,13 +297,26 @@ export function PortalApp({
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => dismissSingleToast(liveToast.id)}
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => deleteNotification(liveToast.id)}
+                aria-label="Delete notification"
+                title="Delete notification"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-red-500/30 text-white hover:text-red-200 flex items-center justify-center transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => dismissSingleToast(liveToast.id)}
+                aria-label="Dismiss notification banner"
+                title="Dismiss"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -284,9 +361,11 @@ export function PortalApp({
             lectures={lectures}
             timetable={timetable}
             notices={notices}
-            notifications={notifications}
+            notifications={visibleNotifications}
             unreadCount={unreadCount}
             onMarkNotificationsRead={markAllNotificationsSeen}
+            onDeleteNotification={deleteNotification}
+            onClearAllNotifications={clearAllNotifications}
             onNavigate={setActiveTab}
             onStudentLogin={handleStudentLogin}
           />

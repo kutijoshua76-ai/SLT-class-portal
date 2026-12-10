@@ -16,6 +16,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -43,6 +44,8 @@ interface HomeViewProps {
   notifications: PortalNotificationItem[];
   unreadCount: number;
   onMarkNotificationsRead: () => void;
+  onDeleteNotification: (id: string) => void;
+  onClearAllNotifications: () => void;
   onNavigate: (tab: PortalTab) => void;
   onStudentLogin: (student: StudentRecord, isNewActivation?: boolean) => void;
 }
@@ -57,6 +60,8 @@ export function HomeView({
   notifications,
   unreadCount,
   onMarkNotificationsRead,
+  onDeleteNotification,
+  onClearAllNotifications,
   onNavigate,
   onStudentLogin,
 }: HomeViewProps) {
@@ -183,6 +188,17 @@ export function HomeView({
               Live Updates &amp; Notifications
             </h3>
             <div className="flex items-center gap-1.5">
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearAllNotifications}
+                  className="rounded-full bg-red-50 hover:bg-red-100 text-red-700 px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+                  title="Clear all notifications"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Clear All
+                </button>
+              )}
               <button
                 type="button"
                 onClick={enableBrowserAlerts}
@@ -227,27 +243,40 @@ export function HomeView({
           )}
 
           {notifications.length > 0 ? (
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              {notifications.slice(0, 6).map((n) => (
-                <button
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {notifications.slice(0, 15).map((n) => (
+                <div
                   key={n.id}
-                  type="button"
-                  onClick={() => {
-                    setShowNotifications(false);
-                    onNavigate("timetable");
-                  }}
-                  className="w-full text-left rounded-2xl bg-[#f7f6fa] p-3 text-xs hover:bg-purple-50 transition cursor-pointer"
+                  className="flex items-start gap-2 rounded-2xl bg-[#f7f6fa] p-3 text-xs hover:bg-purple-50 transition"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-extrabold text-slate-900">{n.title}</span>
-                    {n.priority === "URGENT" && (
-                      <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[9px] font-extrabold">
-                        URGENT
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-600 mt-0.5">{n.body}</p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNotifications(false);
+                      onNavigate("timetable");
+                    }}
+                    className="flex-1 min-w-0 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-900">{n.title}</span>
+                      {n.priority === "URGENT" && (
+                        <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-[9px] font-extrabold shrink-0">
+                          URGENT
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">{n.body}</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteNotification(n.id)}
+                    aria-label="Delete notification"
+                    title="Delete notification"
+                    className="w-7 h-7 rounded-full bg-white hover:bg-red-50 text-slate-400 hover:text-red-600 border border-purple-100/80 flex items-center justify-center shrink-0 transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               ))}
             </div>
           ) : (
