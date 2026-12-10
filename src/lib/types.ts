@@ -148,6 +148,24 @@ export interface PortalNotificationItem {
   createdAt: string;
 }
 
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  expirationTime: number | null;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  studentId?: string | null;
+  userAgent?: string | null;
+  updatedAt: string;
+}
+
+export interface VapidKeysRecord {
+  publicKey: string;
+  privateKey: string;
+  createdAt: string;
+}
+
 export const DEFAULT_WEEKLY_TIMETABLE: WeeklyTimetableData = {
   title: "WEEKLY TIMETABLE",
   subtitle: "SLT GEOLOGY • GENERAL LECTURE UPDATE",

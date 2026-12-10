@@ -11,7 +11,9 @@ import type {
   PaymentSubmissionRecord,
   PortalConfig,
   PublicLedgerStudent,
+  PushSubscriptionRecord,
   StudentRecord,
+  VapidKeysRecord,
   WeeklyTimetableData,
 } from "@/lib/types";
 
@@ -145,6 +147,13 @@ export interface PortalDatabase {
   // Student CGPA Persistence
   getStudentCgpa(studentId: string): Promise<StudentCgpaData | null>;
   saveStudentCgpa(studentId: string, data: StudentCgpaData): Promise<StudentCgpaData>;
+
+  // Web Push Notifications
+  listPushSubscriptions(): Promise<PushSubscriptionRecord[]>;
+  upsertPushSubscription(sub: Omit<PushSubscriptionRecord, "updatedAt">): Promise<void>;
+  removePushSubscriptions(endpoints: string[]): Promise<void>;
+  getVapidKeys(): Promise<VapidKeysRecord | null>;
+  saveVapidKeys(keys: VapidKeysRecord): Promise<void>;
 
   // Audit & Backup
   logAudit(entry: {

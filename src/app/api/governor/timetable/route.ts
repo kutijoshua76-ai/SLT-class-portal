@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth/guards";
+import { sendWebPushBroadcast } from "@/lib/notifications/web-push";
 import type { WeeklyTimetableData } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -46,13 +47,20 @@ export async function PUT(req: NextRequest) {
     });
 
     if (body.notifyUsers !== false) {
+      const msg =
+        body.notifyMessage?.trim() ||
+        "The Class Governor updated the Weekly Timetable / lecture venues. Check Lecture Updates for locations & times.";
       await db.createImportantNotice({
         title: "Weekly Timetable Updated",
-        message:
-          body.notifyMessage?.trim() ||
-          "The Class Governor updated the Weekly Timetable / lecture venues. Check Lecture Updates for locations & times.",
+        message: msg,
         priority: "GENERAL",
         createdBy: auth.admin.email,
+      });
+      await sendWebPushBroadcast({
+        title: "Weekly Timetable Updated",
+        body: msg,
+        url: "/",
+        tag: "timetable-update",
       });
     }
 

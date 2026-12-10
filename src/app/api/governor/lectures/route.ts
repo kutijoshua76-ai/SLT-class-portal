@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth/guards";
+import { sendWebPushBroadcast } from "@/lib/notifications/web-push";
 import type { LectureCourseItem, LectureStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -89,6 +90,17 @@ export async function POST(req: NextRequest) {
       metadata: { title, courseCount: courses.length },
     });
 
+    if (status === "PUBLISHED") {
+      await sendWebPushBroadcast({
+        title: `Lecture Update: ${title}`,
+        body: courses
+          .map((c) => `${c.course_code} • ${c.venue || "Venue TBA"} (${c.time || "See portal"})`)
+          .join(" | "),
+        url: "/",
+        tag: `lecture-${created.id}`,
+      });
+    }
+
     return NextResponse.json({ lecture: created });
   } catch (err) {
     return NextResponse.json(
@@ -141,6 +153,18 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updated = await db.updateLectureAnnouncement(body.id, updates);
+
+    if (updates.status === "PUBLISHED") {
+      await sendWebPushBroadcast({
+        title: `Lecture Update Published: ${updated.title}`,
+        body: updated.courses
+          .map((c) => `${c.course_code} • ${c.venue || "Venue TBA"}`)
+          .join(" | "),
+        url: "/",
+        tag: `lecture-${updated.id}`,
+      });
+    }
+
     return NextResponse.json({ lecture: updated });
   } catch (err) {
     return NextResponse.json(

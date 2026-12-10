@@ -875,6 +875,69 @@ export const supabaseDb: PortalDatabase = {
     return next;
   },
 
+  async listPushSubscriptions() {
+    const supabase = getClient();
+    const { data } = await supabase
+      .from("portal_settings")
+      .select("value")
+      .eq("key", "push_subscriptions")
+      .maybeSingle();
+    if (!data?.value || !Array.isArray(data.value)) return [];
+    return data.value as import("@/lib/types").PushSubscriptionRecord[];
+  },
+
+  async upsertPushSubscription(
+    sub: Omit<import("@/lib/types").PushSubscriptionRecord, "updatedAt">
+  ): Promise<void> {
+    const supabase = getClient();
+    const now = new Date().toISOString();
+    const current = await this.listPushSubscriptions();
+    const filtered = current.filter((item) => item.endpoint !== sub.endpoint);
+    const next = [{ ...sub, updatedAt: now }, ...filtered].slice(0, 1000);
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "push_subscriptions",
+      value: next,
+      updated_at: now,
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async removePushSubscriptions(endpoints: string[]): Promise<void> {
+    if (endpoints.length === 0) return;
+    const supabase = getClient();
+    const removeSet = new Set(endpoints);
+    const current = await this.listPushSubscriptions();
+    const next = current.filter((item) => !removeSet.has(item.endpoint));
+    if (next.length === current.length) return;
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "push_subscriptions",
+      value: next,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+  },
+
+  async getVapidKeys() {
+    const supabase = getClient();
+    const { data } = await supabase
+      .from("portal_settings")
+      .select("value")
+      .eq("key", "vapid_keys")
+      .maybeSingle();
+    if (!data?.value) return null;
+    return data.value as import("@/lib/types").VapidKeysRecord;
+  },
+
+  async saveVapidKeys(keys: import("@/lib/types").VapidKeysRecord): Promise<void> {
+    const supabase = getClient();
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: "vapid_keys",
+      value: keys,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+  },
+
   async logAudit(entry): Promise<void> {
     const supabase = getClient();
     await supabase.from("audit_logs").insert({

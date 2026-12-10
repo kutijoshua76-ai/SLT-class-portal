@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
+    "@types/web-push": "^3.6.4",
     "bcryptjs": "^3.0.2",
     "html-to-image": "^1.11.13",
     "jose": "^6.0.10",
@@ -20,6 +21,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "web-push": "^4.0.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

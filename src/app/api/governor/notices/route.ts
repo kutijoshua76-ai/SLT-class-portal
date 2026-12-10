@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth/guards";
+import { sendWebPushBroadcast } from "@/lib/notifications/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,13 @@ export async function POST(req: NextRequest) {
       action: "IMPORTANT_NOTICE_PUBLISHED",
       target_id: notice.id,
       metadata: { title, priority: notice.priority },
+    });
+
+    await sendWebPushBroadcast({
+      title: notice.priority === "URGENT" ? `URGENT: ${notice.title}` : notice.title,
+      body: notice.message,
+      url: "/",
+      tag: `notice-${notice.id}`,
     });
 
     return NextResponse.json({ notice });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth/guards";
+import { sendWebPushBroadcast } from "@/lib/notifications/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,14 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      await sendWebPushBroadcast({
+        title: "Class Dues Approved!",
+        body: `Your ₦1,020 payment was approved (${result.student.unique_id_code}). Open the portal to save your Digital Student ID Card.`,
+        url: "/",
+        tag: `payment-approved-${result.student.id}`,
+        studentId: result.student.id,
+      });
+
       return NextResponse.json(result);
     }
 
@@ -81,6 +90,14 @@ export async function POST(req: NextRequest) {
         submission_id: rejected.id,
         reason: rejected.rejection_reason,
       },
+    });
+
+    await sendWebPushBroadcast({
+      title: "Class Dues Receipt Rejected",
+      body: rejected.rejection_reason || "Please re-upload a clear transfer receipt.",
+      url: "/",
+      tag: `payment-rejected-${rejected.student_id}`,
+      studentId: rejected.student_id,
     });
 
     return NextResponse.json({ submission: rejected });

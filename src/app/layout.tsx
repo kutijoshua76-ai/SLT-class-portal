@@ -3,12 +3,21 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SLT Geology Class Portal | EKSU, Nigeria",
+  applicationName: "SLT Geology",
   description:
     "Official SLT Geology Class Portal for Ekiti State University (EKSU). Class dues ledger, WhatsApp-style 8 PM WAT lecture updates, and instant QR Digital Student ID Cards.",
   manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "SLT Geology",
+  },
   icons: {
-    icon: "/slt-logo.jpg",
-    apple: "/slt-logo.jpg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 

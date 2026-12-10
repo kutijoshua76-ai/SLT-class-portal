@@ -31,6 +31,14 @@ import { ClassDuesView } from "./views/ClassDuesView";
 import { ProfileView } from "./views/ProfileView";
 import { CgpaView } from "./views/CgpaView";
 import { PhotoOnboardingModal } from "./PhotoOnboardingModal";
+import {
+  checkPushSubscriptionActive,
+  isIosDevice,
+  isStandalonePwa,
+  registerPortalServiceWorker,
+  subscribeDeviceToWebPush,
+  type BeforeInstallPromptEvent,
+} from "@/lib/notifications/pwa-client";
 
 const SEEN_NOTIF_STORAGE_KEY = "slt_geology_seen_notifications";
 const DISMISSED_NOTIF_STORAGE_KEY = "slt_geology_dismissed_notifications";
@@ -77,6 +85,57 @@ export function PortalApp({
   const [liveToast, setLiveToast] = useState<PortalNotificationItem | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isIos, setIsIos] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+
+  useEffect(() => {
+    setIsIos(isIosDevice());
+    setIsStandalone(isStandalonePwa());
+
+    registerPortalServiceWorker().then(async () => {
+      const active = await checkPushSubscriptionActive();
+      setPushSubscribed(active);
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        const res = await subscribeDeviceToWebPush(false);
+        if (res.ok) setPushSubscribed(true);
+      }
+    });
+
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsStandalone(true);
+      setDeferredPrompt(null);
+    };
+
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = useCallback(async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setIsStandalone(true);
+    }
+    setDeferredPrompt(null);
+  }, [deferredPrompt]);
+
+  const handleEnablePush = useCallback(async () => {
+    const res = await subscribeDeviceToWebPush(true);
+    if (res.ok) setPushSubscribed(true);
+    return res;
+  }, []);
 
   useEffect(() => {
     try {
@@ -254,6 +313,9 @@ export function PortalApp({
         }
       }
       refreshSummary();
+      subscribeDeviceToWebPush(false).then((res) => {
+        if (res.ok) setPushSubscribed(true);
+      });
     },
     [refreshSummary]
   );
@@ -366,6 +428,12 @@ export function PortalApp({
             onMarkNotificationsRead={markAllNotificationsSeen}
             onDeleteNotification={deleteNotification}
             onClearAllNotifications={clearAllNotifications}
+            pwaInstallReady={Boolean(deferredPrompt)}
+            isIos={isIos}
+            isStandalone={isStandalone}
+            pushSubscribed={pushSubscribed}
+            onInstallApp={handleInstallApp}
+            onEnablePush={handleEnablePush}
             onNavigate={setActiveTab}
             onStudentLogin={handleStudentLogin}
           />

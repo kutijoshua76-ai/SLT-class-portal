@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { sendWebPushBroadcast } from "@/lib/notifications/web-push";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,12 @@ async function handlePublish(req: NextRequest) {
       actor_label: "8:00 PM WAT Scheduler",
       action: "SCHEDULED_LECTURES_PUBLISHED",
       metadata: result,
+    });
+    await sendWebPushBroadcast({
+      title: "8:00 PM WAT Lecture Update Published",
+      body: "Tonight's approved SLT Geology lecture update is now live on the portal.",
+      url: "/",
+      tag: "lecture-8pm",
     });
   }
 

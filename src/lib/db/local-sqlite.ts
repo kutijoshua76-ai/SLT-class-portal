@@ -1019,6 +1019,59 @@ export const localSqliteDb: PortalDatabase = {
     return next;
   },
 
+  async listPushSubscriptions() {
+    const db = getSqlite();
+    const row = db
+      .prepare("SELECT value FROM portal_settings WHERE key = ?")
+      .get("push_subscriptions") as { value: string } | undefined;
+    if (!row) return [];
+    const parsed = JSON.parse(row.value);
+    return Array.isArray(parsed)
+      ? (parsed as import("@/lib/types").PushSubscriptionRecord[])
+      : [];
+  },
+
+  async upsertPushSubscription(
+    sub: Omit<import("@/lib/types").PushSubscriptionRecord, "updatedAt">
+  ): Promise<void> {
+    const db = getSqlite();
+    const now = new Date().toISOString();
+    const current = await this.listPushSubscriptions();
+    const filtered = current.filter((item) => item.endpoint !== sub.endpoint);
+    const next = [{ ...sub, updatedAt: now }, ...filtered].slice(0, 1000);
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("push_subscriptions", JSON.stringify(next), now);
+  },
+
+  async removePushSubscriptions(endpoints: string[]): Promise<void> {
+    if (endpoints.length === 0) return;
+    const db = getSqlite();
+    const removeSet = new Set(endpoints);
+    const current = await this.listPushSubscriptions();
+    const next = current.filter((item) => !removeSet.has(item.endpoint));
+    if (next.length === current.length) return;
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("push_subscriptions", JSON.stringify(next), new Date().toISOString());
+  },
+
+  async getVapidKeys() {
+    const db = getSqlite();
+    const row = db
+      .prepare("SELECT value FROM portal_settings WHERE key = ?")
+      .get("vapid_keys") as { value: string } | undefined;
+    if (!row) return null;
+    return JSON.parse(row.value) as import("@/lib/types").VapidKeysRecord;
+  },
+
+  async saveVapidKeys(keys: import("@/lib/types").VapidKeysRecord): Promise<void> {
+    const db = getSqlite();
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run("vapid_keys", JSON.stringify(keys), new Date().toISOString());
+  },
+
   async logAudit(entry): Promise<void> {
     const db = getSqlite();
     const now = new Date().toISOString();
