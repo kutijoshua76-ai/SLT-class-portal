@@ -3,18 +3,21 @@ import Papa from "papaparse";
 
 export type GradeScale = 5 | 4;
 export type LetterGrade = "A" | "B" | "C" | "D" | "E" | "F";
+export type CourseGradeInput = LetterGrade | "";
 
 export interface CgpaCourseRow {
   id: string;
   code: string;
   title: string;
   units: number;
+  status?: "Compulsory" | "Elective";
   score?: number | null;
-  grade: LetterGrade;
+  grade: CourseGradeInput;
 }
 
 export interface CgpaSemester {
   id: string;
+  level?: "100L" | "200L" | "300L" | "400L";
   name: string;
   courses: CgpaCourseRow[];
 }
@@ -27,23 +30,98 @@ export interface StudentCgpaData {
   updatedAt: string;
 }
 
+export const LEVEL_100_FIRST_SEMESTER_COURSES: ReadonlyArray<
+  Omit<CgpaCourseRow, "score" | "grade">
+> = [
+  { id: "100l-1-bio101", code: "BIO101", title: "General Biology I", units: 2, status: "Compulsory" },
+  { id: "100l-1-bio107", code: "BIO107", title: "General Biology Practical I", units: 1, status: "Compulsory" },
+  { id: "100l-1-chm101", code: "CHM101", title: "General Chemistry I", units: 2, status: "Compulsory" },
+  { id: "100l-1-chm107", code: "CHM107", title: "General Chemistry Practical I", units: 1, status: "Compulsory" },
+  { id: "100l-1-cos101", code: "COS101", title: "Introduction to Computing Science", units: 3, status: "Compulsory" },
+  { id: "100l-1-gst115", code: "EKSU-GST115", title: "Information and Communication Technology", units: 2, status: "Compulsory" },
+  { id: "100l-1-gey101", code: "GEY101", title: "Introductory Geology I", units: 2, status: "Compulsory" },
+  { id: "100l-1-gst111", code: "GST111", title: "Communication in English", units: 2, status: "Compulsory" },
+  { id: "100l-1-mth101", code: "MTH101", title: "Elementary Mathematics I", units: 2, status: "Compulsory" },
+  { id: "100l-1-mth103", code: "MTH103", title: "Elementary Mathematics II", units: 2, status: "Compulsory" },
+  { id: "100l-1-phy101", code: "PHY101", title: "General Physics I", units: 2, status: "Compulsory" },
+  { id: "100l-1-phy107", code: "PHY107", title: "General Physics Practical I", units: 1, status: "Compulsory" },
+  {
+    id: "100l-1-slt101",
+    code: "SLT101",
+    title: "Hazards and Safety in the Laboratory/Laboratory Maintenance & Fittings",
+    units: 2,
+    status: "Compulsory",
+  },
+];
+
+export const LEVEL_100_SECOND_SEMESTER_COURSES: ReadonlyArray<
+  Omit<CgpaCourseRow, "score" | "grade">
+> = [
+  { id: "100l-2-bio102", code: "BIO102", title: "General Biology II", units: 2, status: "Compulsory" },
+  { id: "100l-2-bio108", code: "BIO108", title: "General Biology Practical II", units: 1, status: "Compulsory" },
+  { id: "100l-2-chm102", code: "CHM102", title: "General Chemistry II", units: 2, status: "Compulsory" },
+  { id: "100l-2-chm108", code: "CHM108", title: "General Chemistry Practical II", units: 1, status: "Compulsory" },
+  { id: "100l-2-gst116", code: "EKSU-GST116", title: "Use of Library and Study Skills", units: 2, status: "Compulsory" },
+  { id: "100l-2-gey102", code: "GEY102", title: "Introductory Geology II", units: 2, status: "Compulsory" },
+  { id: "100l-2-gst112", code: "GST112", title: "Nigerian Peoples and Culture", units: 2, status: "Compulsory" },
+  { id: "100l-2-ent116", code: "GST116", title: "Introduction to Entrepreneurial Skills I", units: 2, status: "Compulsory" },
+  {
+    id: "100l-2-mth102",
+    code: "MTH102",
+    title: "Elementary Mathematics II (Vectors, Geometry and Dynamics)",
+    units: 2,
+    status: "Compulsory",
+  },
+  { id: "100l-2-phy102", code: "PHY102", title: "General Physics II", units: 2, status: "Compulsory" },
+  { id: "100l-2-phy103", code: "PHY103", title: "General Physics III", units: 2, status: "Compulsory" },
+  { id: "100l-2-phy108", code: "PHY108", title: "General Physics Practical II", units: 1, status: "Compulsory" },
+  { id: "100l-2-slt102", code: "SLT102", title: "Workshop Technology and Practice", units: 2, status: "Compulsory" },
+  { id: "100l-2-slt104", code: "SLT104", title: "Glass-Blowing Technology", units: 2, status: "Compulsory" },
+];
+
+export function build100LevelSemesters(): CgpaSemester[] {
+  return [
+    {
+      id: "100l-sem-1",
+      level: "100L",
+      name: "100L • First Semester",
+      courses: LEVEL_100_FIRST_SEMESTER_COURSES.map((c) => ({
+        ...c,
+        score: null,
+        grade: "",
+      })),
+    },
+    {
+      id: "100l-sem-2",
+      level: "100L",
+      name: "100L • Second Semester",
+      courses: LEVEL_100_SECOND_SEMESTER_COURSES.map((c) => ({
+        ...c,
+        score: null,
+        grade: "",
+      })),
+    },
+  ];
+}
+
 export function createDefaultCgpaData(): StudentCgpaData {
   return {
     scale: 5,
     priorCgpa: null,
     priorUnits: null,
-    semesters: [
-      {
-        id: "sem-1",
-        name: "Current Semester",
-        courses: [
-          { id: "c-1", code: "GEY 327", title: "Igneous Petrology", units: 3, score: null, grade: "A" },
-          { id: "c-2", code: "GEY 325", title: "Structural Geology", units: 3, score: null, grade: "B" },
-        ],
-      },
-    ],
+    semesters: build100LevelSemesters(),
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function isLegacyPlaceholderCgpaData(data: StudentCgpaData | null | undefined): boolean {
+  if (!data?.semesters || data.semesters.length !== 1) return false;
+  const sem = data.semesters[0];
+  if (sem.id !== "sem-1") return false;
+  return (
+    sem.courses.length <= 2 &&
+    sem.courses.every((c) => c.id === "c-1" || c.id === "c-2")
+  );
 }
 
 export function scoreToGrade(score: number, scale: GradeScale = 5): LetterGrade {
@@ -63,7 +141,8 @@ export function scoreToGrade(score: number, scale: GradeScale = 5): LetterGrade 
   return "F";
 }
 
-export function gradeToPoint(grade: LetterGrade, scale: GradeScale = 5): number {
+export function gradeToPoint(grade: CourseGradeInput, scale: GradeScale = 5): number {
+  if (!grade) return 0;
   if (scale === 4) {
     switch (grade) {
       case "A":
@@ -95,22 +174,43 @@ export function gradeToPoint(grade: LetterGrade, scale: GradeScale = 5): number 
   }
 }
 
+export function isValidLetterGrade(grade: CourseGradeInput): grade is LetterGrade {
+  return ["A", "B", "C", "D", "E", "F"].includes(grade);
+}
+
 export function computeSemesterStats(
   courses: CgpaCourseRow[],
   scale: GradeScale
-): { gpa: number; totalUnits: number; totalPoints: number } {
+): {
+  gpa: number;
+  totalUnits: number;
+  registeredUnits: number;
+  totalPoints: number;
+  gradedCount: number;
+  totalCount: number;
+} {
   let totalUnits = 0;
+  let registeredUnits = 0;
   let totalPoints = 0;
+  let gradedCount = 0;
+  let totalCount = 0;
   for (const c of courses) {
     const units = Number(c.units) || 0;
     if (units <= 0) continue;
+    registeredUnits += units;
+    totalCount++;
+    if (!isValidLetterGrade(c.grade)) continue;
+    gradedCount++;
     totalUnits += units;
     totalPoints += units * gradeToPoint(c.grade, scale);
   }
   return {
     gpa: totalUnits > 0 ? Number((totalPoints / totalUnits).toFixed(2)) : 0,
     totalUnits,
+    registeredUnits,
     totalPoints,
+    gradedCount,
+    totalCount,
   };
 }
 
@@ -139,7 +239,7 @@ export function computeCumulativeStats(data: StudentCgpaData): {
     const semStats = computeSemesterStats(sem.courses, data.scale);
     totalUnits += semStats.totalUnits;
     totalPoints += semStats.totalPoints;
-    totalCourses += sem.courses.filter((c) => Number(c.units) > 0).length;
+    totalCourses += semStats.gradedCount;
   }
 
   const cgpa = totalUnits > 0 ? Number((totalPoints / totalUnits).toFixed(2)) : 0;

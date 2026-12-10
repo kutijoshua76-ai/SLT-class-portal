@@ -5,25 +5,32 @@ import {
   AlertCircle,
   ArrowLeft,
   Award,
+  BookOpen,
   BookPlus,
   Calculator,
   CheckCircle2,
   Download,
   FileUp,
+  Pencil,
   Plus,
+  RotateCcw,
   Save,
   Sparkles,
   Trash2,
 } from "lucide-react";
 import type { StudentRecord } from "@/lib/types";
 import {
+  build100LevelSemesters,
   computeCumulativeStats,
   computeSemesterStats,
   createDefaultCgpaData,
   gradeToPoint,
+  isLegacyPlaceholderCgpaData,
+  isValidLetterGrade,
   parseGradeSheetFile,
   scoreToGrade,
   type CgpaCourseRow,
+  type CourseGradeInput,
   type GradeScale,
   type LetterGrade,
   type StudentCgpaData,
@@ -46,19 +53,20 @@ export function CgpaView({
   const storageKey = `${LOCAL_CGPA_PREFIX}${student?.id || "guest"}`;
 
   const [data, setData] = useState<StudentCgpaData>(createDefaultCgpaData);
-  const [activeSemId, setActiveSemId] = useState<string>("sem-1");
+  const [activeSemId, setActiveSemId] = useState<string>("100l-sem-1");
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [showTools, setShowTools] = useState(false);
   const [showPrior, setShowPrior] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Load saved grades (Supabase DB if signed in, fallback to localStorage)
   useEffect(() => {
     let mounted = true;
     try {
       const localRaw = localStorage.getItem(storageKey);
       if (localRaw) {
         const parsed = JSON.parse(localRaw) as StudentCgpaData;
-        if (parsed?.semesters?.length) {
+        if (parsed?.semesters?.length && !isLegacyPlaceholderCgpaData(parsed)) {
           setData(parsed);
           setActiveSemId(parsed.semesters[0].id);
           if (parsed.priorCgpa !== null || parsed.priorUnits !== null) {
@@ -75,6 +83,7 @@ export function CgpaView({
         .then((r) => (r.ok ? r.json() : null))
         .then((res) => {
           if (!mounted || !res?.cgpaData?.semesters?.length) return;
+          if (isLegacyPlaceholderCgpaData(res.cgpaData)) return;
           setData(res.cgpaData);
           setActiveSemId(res.cgpaData.semesters[0].id);
           if (
@@ -99,12 +108,16 @@ export function CgpaView({
   const cumulative = computeCumulativeStats(data);
   const activeSemStats = activeSemester
     ? computeSemesterStats(activeSemester.courses, data.scale)
-    : { gpa: 0, totalUnits: 0, totalPoints: 0 };
+    : { gpa: 0, totalUnits: 0, registeredUnits: 0, totalPoints: 0, gradedCount: 0, totalCount: 0 };
+
+  const gradeOptions: LetterGrade[] =
+    data.scale === 5 ? ["A", "B", "C", "D", "E", "F"] : ["A", "B", "C", "D", "F"];
 
   function updateAndCache(next: StudentCgpaData) {
-    setData(next);
+    const stamped = { ...next, updatedAt: new Date().toISOString() };
+    setData(stamped);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify(stamped));
     } catch {
       // ignore
     }
@@ -131,6 +144,19 @@ export function CgpaView({
     updateAndCache({ ...data, scale, semesters: nextSemesters });
   }
 
+  function handleLoad100LevelCourses() {
+    const fresh100L = build100LevelSemesters();
+    updateAndCache({
+      ...data,
+      priorCgpa: null,
+      priorUnits: null,
+      semesters: fresh100L,
+    });
+    setActiveSemId("100l-sem-1");
+    setEditingCourseId(null);
+    showMsg("ok", "100 Level First & Second Semester courses loaded! Tap your grades below.");
+  }
+
   function handleAddSemester() {
     const num = data.semesters.length + 1;
     const newId = `sem-${Date.now()}`;
@@ -146,9 +172,9 @@ export function CgpaView({
               id: `c-${Date.now()}`,
               code: "",
               title: "",
-              units: 3,
+              units: 2,
               score: null,
-              grade: "A",
+              grade: "",
             },
           ],
         },
@@ -172,13 +198,14 @@ export function CgpaView({
 
   function handleAddCourse() {
     if (!activeSemester) return;
+    const newId = `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const newCourse: CgpaCourseRow = {
-      id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: newId,
       code: "",
       title: "",
-      units: 3,
+      units: 2,
       score: null,
-      grade: "A",
+      grade: "",
     };
     const nextSemesters = data.semesters.map((s) =>
       s.id === activeSemester.id
@@ -186,6 +213,7 @@ export function CgpaView({
         : s
     );
     updateAndCache({ ...data, semesters: nextSemesters });
+    setEditingCourseId(newId);
   }
 
   function handleUpdateCourse(
@@ -215,6 +243,25 @@ export function CgpaView({
       };
     });
     updateAndCache({ ...data, semesters: nextSemesters });
+  }
+
+  function handleToggleGrade(course: CgpaCourseRow, letter: LetterGrade) {
+    const nextGrade: CourseGradeInput = course.grade === letter ? "" : letter;
+    handleUpdateCourse(course.id, { score: null, grade: nextGrade });
+  }
+
+  function handleClearSemesterGrades() {
+    if (!activeSemester) return;
+    const nextSemesters = data.semesters.map((s) =>
+      s.id === activeSemester.id
+        ? {
+            ...s,
+            courses: s.courses.map((c) => ({ ...c, score: null, grade: "" as CourseGradeInput })),
+          }
+        : s
+    );
+    updateAndCache({ ...data, semesters: nextSemesters });
+    showMsg("ok", `Cleared entered grades for ${activeSemester.name}.`);
   }
 
   function handleRemoveCourse(courseId: string) {
@@ -265,15 +312,15 @@ export function CgpaView({
   function handleDownloadTemplate() {
     const csv =
       "Course Code,Course Title,Units,Score,Grade\n" +
-      "GEY 327,Igneous Petrology,3,76,A\n" +
-      "GEY 325,Structural Geology,3,65,B\n" +
-      "AGP 331,Principles of Geophysics,2,72,A\n" +
-      "GEY 323,Introductory Geochemistry,2,58,C\n";
+      "BIO101,General Biology I,2,74,A\n" +
+      "CHM101,General Chemistry I,2,65,B\n" +
+      "GEY101,Introductory Geology I,2,78,A\n" +
+      "COS101,Introduction to Computing Science,3,61,B\n";
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "slt-geology-grades-template.csv";
+    a.download = "slt-geology-100l-grades-template.csv";
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -324,7 +371,7 @@ export function CgpaView({
             GPA &amp; CGPA Calculator
           </h1>
           <p className="text-[11px] font-semibold text-purple-600">
-            EKSU {data.scale}.0 Grading Scale
+            SLT Geology • EKSU {data.scale}.0 Scale
           </p>
         </div>
         <div className="flex items-center bg-white rounded-full p-1 shadow-xs border border-slate-100">
@@ -345,13 +392,35 @@ export function CgpaView({
         </div>
       </div>
 
-      {/* Live Purple Gradient CGPA Result Card */}
+      {/* Level Switcher Bar (100L Active, Ready for 200L Next) */}
+      <div className="flex items-center justify-between gap-2 bg-white rounded-2xl p-2 shadow-xs border border-purple-100">
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-xl brand-gradient text-white px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs">
+            <BookOpen className="w-3.5 h-3.5" />
+            100 Level
+          </span>
+          <span className="rounded-xl bg-[#f7f6fa] text-slate-400 px-3 py-1.5 text-xs font-bold border border-slate-100">
+            200 Level (Next)
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={handleLoad100LevelCourses}
+          title="Reload official EKSU 100 Level 1st & 2nd Semester courses"
+          className="rounded-xl bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-2.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+        >
+          <RotateCcw className="w-3 h-3" />
+          Load 100L
+        </button>
+      </div>
+
+      {/* Live Purple Gradient CGPA & Semester GPA Card */}
       <div className="relative overflow-hidden rounded-3xl brand-gradient text-white p-5 shadow-[0_12px_28px_rgba(147,51,234,0.28)] space-y-4">
         <Sparkles className="w-5 h-5 text-white/35 absolute right-4 top-4 pointer-events-none" />
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-purple-100">
-              Cumulative Grade Point Average
+              Cumulative CGPA (Both Semesters)
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-4xl font-extrabold tracking-tight">
@@ -374,19 +443,58 @@ export function CgpaView({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/20 text-center text-xs">
-          <div>
-            <p className="font-extrabold text-base">{activeSemStats.gpa.toFixed(2)}</p>
-            <p className="text-[10px] text-purple-100">Semester GPA</p>
-          </div>
-          <div className="border-x border-white/20">
-            <p className="font-extrabold text-base">{cumulative.totalUnits}</p>
-            <p className="text-[10px] text-purple-100">Total Units</p>
-          </div>
-          <div>
-            <p className="font-extrabold text-base">{cumulative.totalCourses}</p>
-            <p className="text-[10px] text-purple-100">Courses</p>
-          </div>
+        {/* Per-Semester Live GPA Summary Pills */}
+        <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/20">
+          {data.semesters.map((sem) => {
+            const st = computeSemesterStats(sem.courses, data.scale);
+            const isSelected = sem.id === activeSemester?.id;
+            return (
+              <button
+                key={sem.id}
+                type="button"
+                onClick={() => setActiveSemId(sem.id)}
+                className={`rounded-2xl px-3 py-2 text-left transition cursor-pointer border ${
+                  isSelected
+                    ? "bg-white text-purple-900 border-white shadow-sm"
+                    : "bg-white/15 text-white border-white/20 hover:bg-white/20"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wide truncate">
+                    {sem.name.replace("100L • ", "")}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isSelected ? "text-purple-600" : "text-purple-100"
+                    }`}
+                  >
+                    {st.gradedCount}/{st.totalCount}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between mt-0.5">
+                  <span className="text-lg font-extrabold leading-tight">
+                    {st.gpa.toFixed(2)} GPA
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold ${
+                      isSelected ? "text-slate-500" : "text-purple-100"
+                    }`}
+                  >
+                    {st.totalUnits}/{st.registeredUnits}u
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] text-purple-100 pt-1">
+          <span>
+            Graded Courses: <strong className="text-white">{cumulative.totalCourses}</strong>
+          </span>
+          <span>
+            Total Graded Units: <strong className="text-white">{cumulative.totalUnits}</strong>
+          </span>
         </div>
       </div>
 
@@ -407,108 +515,11 @@ export function CgpaView({
         </div>
       )}
 
-      {/* Upload Grade Sheet (CSV / Excel) */}
-      <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-              <FileUp className="w-4 h-4 text-purple-600" />
-              Upload Your Grades (CSV / Excel)
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Import your courses, credit units, and scores/grades into{" "}
-              <span className="font-bold text-slate-700">
-                {activeSemester?.name}
-              </span>
-              .
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleDownloadTemplate}
-            className="shrink-0 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1.5 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-          >
-            <Download className="w-3 h-3" />
-            Template
-          </button>
-        </div>
-
-        <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3.5 cursor-pointer transition">
-          <FileUp className="w-4 h-4 text-purple-600" />
-          <span className="text-xs font-bold text-slate-700">
-            Tap to upload grade sheet (.xlsx, .xls, .csv)
-          </span>
-          <input
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            onChange={handleFileUpload}
-            className="hidden"
-          />
-        </label>
-      </div>
-
-      {/* Optional Previous CGPA Carry-Forward */}
-      <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowPrior((v) => !v)}
-          className="w-full flex items-center justify-between text-left cursor-pointer"
-        >
-          <div>
-            <p className="text-xs font-extrabold text-slate-900">
-              Include Previous CGPA &amp; Units (Optional)
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Carry forward your past CGPA without re-entering old courses
-            </p>
-          </div>
-          <span className="rounded-full bg-[#efe7fd] text-purple-800 px-3 py-1 text-[11px] font-bold">
-            {showPrior ? "Hide" : "Add Prior"}
-          </span>
-        </button>
-
-        {showPrior && (
-          <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                Previous CGPA
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max={data.scale}
-                value={data.priorCgpa ?? ""}
-                onChange={(e) =>
-                  updateAndCache({
-                    ...data,
-                    priorCgpa: e.target.value === "" ? null : Number(e.target.value),
-                  })
-                }
-                placeholder={`e.g. 3.85`}
-                className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                Previous Total Units
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={data.priorUnits ?? ""}
-                onChange={(e) =>
-                  updateAndCache({
-                    ...data,
-                    priorUnits: e.target.value === "" ? null : Number(e.target.value),
-                  })
-                }
-                placeholder="e.g. 40"
-                className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
-              />
-            </div>
-          </div>
-        )}
+      {/* Quick Instructions Strip */}
+      <div className="rounded-2xl bg-[#efe7fd] border border-purple-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px] text-purple-950">
+        <span>
+          Tap <strong>A–F</strong> (or enter a score 0–100) for each course below. Unselected courses won&apos;t affect your GPA until graded.
+        </span>
       </div>
 
       {/* Semester Tabs */}
@@ -540,139 +551,194 @@ export function CgpaView({
         </button>
       </div>
 
-      {/* Active Semester Course Editor */}
+      {/* Active Semester Course List */}
       {activeSemester && (
         <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <input
-              type="text"
-              value={activeSemester.name}
-              onChange={(e) =>
-                updateAndCache({
-                  ...data,
-                  semesters: data.semesters.map((s) =>
-                    s.id === activeSemester.id ? { ...s, name: e.target.value } : s
-                  ),
-                })
-              }
-              className="text-sm font-extrabold text-slate-900 bg-transparent border-b border-transparent focus:border-purple-400 focus:outline-none min-w-0 flex-1"
-            />
-            {data.semesters.length > 1 && (
-              <button
-                type="button"
-                onClick={() => handleDeleteSemester(activeSemester.id)}
-                className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer shrink-0"
-              >
-                Remove Semester
-              </button>
-            )}
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                {activeSemester.name}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {activeSemStats.totalCount} Courses • {activeSemStats.registeredUnits} Total Units • Semester GPA:{" "}
+                <strong className="text-purple-700">
+                  {activeSemStats.gpa.toFixed(2)}
+                </strong>
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeSemStats.gradedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSemesterGrades}
+                  className="rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 px-2.5 py-1 text-[10px] font-bold cursor-pointer"
+                >
+                  Clear Grades
+                </button>
+              )}
+              {data.semesters.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSemester(activeSemester.id)}
+                  className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="space-y-2.5">
-            {activeSemester.courses.map((course) => {
+            {activeSemester.courses.map((course, idx) => {
+              const isGraded = isValidLetterGrade(course.grade);
               const pts = gradeToPoint(course.grade, data.scale);
+              const isEditing =
+                editingCourseId === course.id || !course.code.trim();
+
               return (
                 <div
                   key={course.id}
-                  className="rounded-2xl bg-[#f7f6fa] p-3 border border-purple-100/70 space-y-2"
+                  className={`rounded-2xl p-3 border transition space-y-2.5 ${
+                    isGraded
+                      ? "bg-[#f7f6fa] border-purple-200"
+                      : "bg-white border-slate-200"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <input
-                      type="text"
-                      value={course.code}
-                      onChange={(e) =>
-                        handleUpdateCourse(course.id, { code: e.target.value.toUpperCase() })
-                      }
-                      placeholder="Course Code (e.g. GEY 327)"
-                      className="flex-1 min-w-0 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-extrabold uppercase"
-                    />
+                  {/* Top Row: Course Info + Units Badge + Edit/Delete */}
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={course.code}
+                          onChange={(e) =>
+                            handleUpdateCourse(course.id, {
+                              code: e.target.value.toUpperCase(),
+                            })
+                          }
+                          placeholder="Code (e.g. GEY101)"
+                          className="col-span-2 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-extrabold uppercase"
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          max="12"
+                          value={course.units}
+                          onChange={(e) =>
+                            handleUpdateCourse(course.id, {
+                              units: Math.max(0, Number(e.target.value)),
+                            })
+                          }
+                          placeholder="Units"
+                          className="rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-center"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={course.title}
+                          onChange={(e) =>
+                            handleUpdateCourse(course.id, { title: e.target.value })
+                          }
+                          placeholder="Course Title"
+                          className="flex-1 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setEditingCourseId(null)}
+                          className="rounded-xl brand-gradient text-white px-3 py-1.5 text-[11px] font-extrabold cursor-pointer shrink-0"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-400">
+                            {idx + 1}.
+                          </span>
+                          <span className="text-xs font-extrabold text-slate-900">
+                            {course.code}
+                          </span>
+                          <span className="rounded-full bg-[#efe7fd] text-purple-800 px-2 py-0.5 text-[10px] font-extrabold">
+                            {course.units} {course.units === 1 ? "Unit" : "Units"}
+                          </span>
+                          {course.status && (
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              • {course.status}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          {course.title}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCourseId(course.id)}
+                          title="Edit course details"
+                          className="p-1.5 text-slate-400 hover:text-purple-700 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCourse(course.id)}
+                          title="Remove course"
+                          className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick 1-Tap Grade Buttons + Optional Score Box */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {gradeOptions.map((letter) => {
+                        const selected = course.grade === letter;
+                        return (
+                          <button
+                            key={letter}
+                            type="button"
+                            onClick={() => handleToggleGrade(course, letter)}
+                            className={`w-8 h-8 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                              selected
+                                ? "brand-gradient text-white shadow-xs"
+                                : "bg-white text-slate-600 border border-slate-200 hover:border-purple-300"
+                            }`}
+                          >
+                            {letter}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span
-                        title={`${pts} points/unit`}
-                        className="w-8 h-8 rounded-full brand-gradient text-white text-xs font-extrabold flex items-center justify-center shadow-2xs"
-                      >
-                        {course.grade}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveCourse(course.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <input
-                    type="text"
-                    value={course.title}
-                    onChange={(e) =>
-                      handleUpdateCourse(course.id, { title: e.target.value })
-                    }
-                    placeholder="Course Title (optional)"
-                    className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs"
-                  />
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                        Units
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="12"
-                        value={course.units}
-                        onChange={(e) =>
-                          handleUpdateCourse(course.id, {
-                            units: Math.max(0, Number(e.target.value)),
-                          })
-                        }
-                        className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                        Score (0-100)
-                      </label>
                       <input
                         type="number"
                         min="0"
                         max="100"
                         value={course.score ?? ""}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const raw = e.target.value;
                           handleUpdateCourse(course.id, {
-                            score:
-                              e.target.value === "" ? null : Number(e.target.value),
-                          })
-                        }
-                        placeholder="Optional"
-                        className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-xs"
+                            score: raw === "" ? null : Number(raw),
+                            ...(raw === "" && course.score !== null ? { grade: "" } : {}),
+                          });
+                        }}
+                        placeholder="Score"
+                        aria-label={`Numeric score for ${course.code}`}
+                        className="w-16 rounded-xl bg-white border border-slate-200 px-2 py-1.5 text-xs font-bold text-center"
                       />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                        Grade
-                      </label>
-                      <select
-                        value={course.grade}
-                        onChange={(e) =>
-                          handleUpdateCourse(course.id, {
-                            score: null,
-                            grade: e.target.value as LetterGrade,
-                          })
-                        }
-                        className="w-full rounded-xl bg-white border border-slate-200 px-2 py-1.5 text-xs font-extrabold text-purple-800"
-                      >
-                        {(data.scale === 5
-                          ? (["A", "B", "C", "D", "E", "F"] as const)
-                          : (["A", "B", "C", "D", "F"] as const)
-                        ).map((g) => (
-                          <option key={g} value={g}>
-                            {g} ({gradeToPoint(g, data.scale)} pts)
-                          </option>
-                        ))}
-                      </select>
+                      <span className="text-[10px] font-bold text-slate-400 w-10 text-right">
+                        {isGraded ? `${pts * course.units}pt` : "—"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -687,7 +753,7 @@ export function CgpaView({
               className="rounded-2xl bg-[#efe7fd] hover:bg-purple-200 text-purple-900 py-2.5 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <BookPlus className="w-4 h-4" />
-              Add Course
+              Add Extra Course
             </button>
             <button
               type="button"
@@ -702,11 +768,120 @@ export function CgpaView({
         </div>
       )}
 
+      {/* Optional Import & Carry-Forward Tools */}
+      <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowTools((v) => !v)}
+          className="w-full flex items-center justify-between text-left cursor-pointer"
+        >
+          <div>
+            <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+              <FileUp className="w-4 h-4 text-purple-600" />
+              Upload CSV/Excel Sheet or Carry Forward Prior CGPA
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Optional bulk grade sheet upload &amp; previous CGPA settings
+            </p>
+          </div>
+          <span className="rounded-full bg-[#efe7fd] text-purple-800 px-3 py-1 text-[11px] font-bold shrink-0">
+            {showTools ? "Hide" : "Open"}
+          </span>
+        </button>
+
+        {showTools && (
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-600 font-semibold">
+                Import CSV/Excel into {activeSemester?.name}
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="shrink-0 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1.5 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                Template
+              </button>
+            </div>
+
+            <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3 cursor-pointer transition">
+              <FileUp className="w-4 h-4 text-purple-600" />
+              <span className="text-xs font-bold text-slate-700">
+                Tap to upload grade sheet (.xlsx, .xls, .csv)
+              </span>
+              <input
+                type="file"
+                accept=".csv,.xlsx,.xls"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowPrior((v) => !v)}
+                className="text-xs font-extrabold text-purple-800 hover:underline cursor-pointer"
+              >
+                {showPrior
+                  ? "Hide Previous CGPA Fields"
+                  : "+ Include Previous CGPA & Units"}
+              </button>
+              {showPrior && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Previous CGPA
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={data.scale}
+                      value={data.priorCgpa ?? ""}
+                      onChange={(e) =>
+                        updateAndCache({
+                          ...data,
+                          priorCgpa:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="e.g. 4.15"
+                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Previous Total Units
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={data.priorUnits ?? ""}
+                      onChange={(e) =>
+                        updateAndCache({
+                          ...data,
+                          priorUnits:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="e.g. 40"
+                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* EKSU Grading Key Reference */}
       <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-2">
         <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
           <Calculator className="w-4 h-4 text-purple-600" />
-          Grading Key ({data.scale}.0 Scale)
+          EKSU Grading Key ({data.scale}.0 Scale)
         </p>
         <div className="grid grid-cols-3 gap-1.5 text-[11px]">
           <div className="rounded-xl bg-[#f7f6fa] px-2.5 py-1.5 font-semibold">
