@@ -6,12 +6,9 @@ import {
   Bell,
   BellRing,
   BookOpen,
-  CalendarDays,
   CheckCircle2,
   ChevronRight,
-  Clock,
   GraduationCap,
-  MapPin,
   Megaphone,
   MessageCircle,
   Phone,
@@ -68,43 +65,35 @@ export function HomeView({
   const [pushStatus, setPushStatus] = useState<string | null>(null);
 
   const publishedLectures = lectures.filter((l) => l.status === "PUBLISHED");
-  const activeFeed = publishedLectures.length > 0 ? publishedLectures : lectures;
 
-  // Also include courses from the General Weekly Timetable in Home search & preview!
-  const timetableCourses = timetable.days.flatMap((d) =>
-    timetable.timeSlots
-      .map((slot) => {
-        const cell = d.slots[slot];
-        if (!cell) return null;
-        return { day: d.day, slot, ...cell };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+  // Unique courses list ONLY (without timetable days, times, or venues)
+  const uniqueCourses = Array.from(
+    new Map(
+      [
+        ...timetable.days.flatMap((d) =>
+          timetable.timeSlots
+            .map((slot) => d.slots[slot])
+            .filter((c): c is NonNullable<typeof c> => Boolean(c))
+        ),
+        ...publishedLectures.flatMap((l) => l.courses),
+      ].map((c) => [
+        c.course_code.trim().toUpperCase(),
+        {
+          course_code: c.course_code,
+          course_title: c.course_title,
+          lecturer: c.lecturer,
+        },
+      ])
+    ).values()
   );
 
-  const filteredTimetableCourses = timetableCourses.filter((c) => {
+  const filteredCourses = uniqueCourses.filter((c) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase();
     return (
       c.course_code.toLowerCase().includes(q) ||
       c.course_title.toLowerCase().includes(q) ||
-      c.lecturer.toLowerCase().includes(q) ||
-      c.location.toLowerCase().includes(q) ||
-      c.day.toLowerCase().includes(q)
-    );
-  });
-
-  const filteredLectures = activeFeed.filter((item) => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.courses.some(
-        (c) =>
-          c.course_code.toLowerCase().includes(q) ||
-          c.course_title.toLowerCase().includes(q) ||
-          c.lecturer.toLowerCase().includes(q) ||
-          c.venue.toLowerCase().includes(q)
-      )
+      c.lecturer.toLowerCase().includes(q)
     );
   });
 
@@ -451,129 +440,62 @@ export function HomeView({
         </button>
       </div>
 
-      {/* My Courses & General Weekly Timetable Preview */}
+      {/* My Courses Section ONLY (Matches Reference Mockup — No Timetable Slots/Locations Mixed Here) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-extrabold text-slate-900">
-            My Courses &amp; Timetable
+            My Courses
           </h2>
           <button
             type="button"
             onClick={() => onNavigate("timetable")}
-            className="inline-flex items-center gap-0.5 text-xs font-bold text-purple-700 hover:text-purple-900 cursor-pointer"
+            className="inline-flex items-center gap-0.5 text-xs font-bold text-slate-500 hover:text-purple-700 cursor-pointer"
           >
-            Full Timetable
+            View All
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Show latest published announcements first if any, plus timetable courses */}
-        {filteredLectures.slice(0, 2).map((announcement) => {
-          const primaryCourse = announcement.courses[0];
-          return (
-            <button
-              key={announcement.id}
-              type="button"
-              onClick={() => onNavigate("timetable")}
-              className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-slate-100 hover:border-purple-200 transition cursor-pointer"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                    {primaryCourse?.course_title || announcement.title}
-                  </h3>
-                  <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                    {primaryCourse?.course_code || "SLT GEOLOGY"}
-                    {announcement.courses.length > 1
-                      ? ` (+${announcement.courses.length - 1} more)`
-                      : ""}
-                  </p>
-                </div>
-
-                <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <GraduationCap className="w-5 h-5" />
-                </div>
-              </div>
-
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex-1 h-1.5 rounded-full bg-purple-100 overflow-hidden">
-                  <div className="h-full w-3/4 rounded-full bg-[#a855f7]" />
-                </div>
-                <span className="text-[10px] font-bold text-purple-700 shrink-0">
-                  UPDATE
-                </span>
-              </div>
-
-              {primaryCourse && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-2">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-purple-600" />
-                    {primaryCourse.time}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                    {primaryCourse.venue || "Location TBA"}
-                  </span>
-                </div>
-              )}
-            </button>
-          );
-        })}
-
-        {filteredTimetableCourses.slice(0, 3).map((c, idx) => (
-          <button
-            key={`${c.day}-${c.slot}-${idx}`}
-            type="button"
-            onClick={() => onNavigate("timetable")}
-            className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-slate-100 hover:border-purple-200 transition cursor-pointer"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-extrabold text-slate-900 truncate">
-                  {c.course_title}
-                </h3>
-                <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                  {c.course_code}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
-                <CalendarDays className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="mt-3 flex items-center gap-3">
-              <div className="flex-1 h-1.5 rounded-full bg-purple-100 overflow-hidden">
-                <div className="h-full w-2/3 rounded-full bg-[#a855f7]" />
-              </div>
-              <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                {c.day}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-2">
-              <span className="inline-flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-purple-600" />
-                {c.slot}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 font-semibold ${
-                  c.location ? "text-emerald-700" : "text-slate-400"
-                }`}
-              >
-                <MapPin className="w-3.5 h-3.5" />
-                {c.location || "Location TBA"}
-              </span>
-              {c.lecturer && <span>• {c.lecturer}</span>}
-            </div>
-          </button>
-        ))}
-
-        {filteredTimetableCourses.length === 0 && filteredLectures.length === 0 && (
+        {filteredCourses.length === 0 ? (
           <div className="rounded-3xl bg-white p-5 border border-slate-100 shadow-xs text-center space-y-2">
             <BookOpen className="w-7 h-7 text-purple-400 mx-auto" />
             <p className="text-sm font-bold text-slate-900">
               No matching courses found
             </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredCourses.slice(0, 4).map((c) => (
+              <div
+                key={c.course_code}
+                className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                      {c.course_title}
+                    </h3>
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                      {c.course_code}
+                    </p>
+                  </div>
+
+                  <div className="w-10 h-10 rounded-full bg-[#a855f7] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <GraduationCap className="w-5 h-5" />
+                  </div>
+                </div>
+
+                <div className="mt-3 h-1.5 w-full rounded-full bg-purple-100 overflow-hidden">
+                  <div className="h-full w-3/4 rounded-full bg-[#a855f7]" />
+                </div>
+
+                {c.lecturer && (
+                  <p className="text-[11px] text-slate-500 mt-2">
+                    Lecturer: <span className="font-semibold text-slate-700">{c.lecturer}</span>
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>

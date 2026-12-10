@@ -112,6 +112,7 @@ export interface TimetableCell {
   course_title: string;
   lecturer: string;
   location: string;
+  updatedAt?: string;
 }
 
 export interface TimetableDayRow {
@@ -126,6 +127,7 @@ export interface WeeklyTimetableData {
   days: TimetableDayRow[];
   updatedAt: string;
   notifyMessage?: string;
+  visibilityMode?: "DAY_OR_UPDATED" | "FULL_WEEK";
 }
 
 export interface ImportantNotice {

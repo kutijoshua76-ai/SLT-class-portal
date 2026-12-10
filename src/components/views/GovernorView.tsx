@@ -578,6 +578,7 @@ export function GovernorView({
     e.preventDefault();
     if (!editingCell) return;
     const { dayIndex, slot, cell } = editingCell;
+    const nowIso = new Date().toISOString();
     const updatedDays = timetable.days.map((d, idx) => {
       if (idx !== dayIndex) return d;
       const isEmpty = !cell.course_code.trim() && !cell.course_title.trim();
@@ -592,13 +593,14 @@ export function GovernorView({
                 course_title: cell.course_title.trim(),
                 lecturer: cell.lecturer.trim(),
                 location: cell.location.trim(),
+                updatedAt: nowIso,
               },
         },
       };
     });
     setTimetable({ ...timetable, days: updatedDays });
     setEditingCell(null);
-    notify("ok", `Updated ${timetable.days[dayIndex].day} (${slot}) — click Save Table to publish.`);
+    notify("ok", `Updated ${timetable.days[dayIndex].day} (${slot}) — click Save Table to publish & notify students.`);
   }
 
   function handleClearCell(dayIndex: number, slot: string) {
@@ -1527,11 +1529,37 @@ export function GovernorView({
             )}
 
             <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ["DAY_OR_UPDATED", "Day of Lecture + Updated"],
+                    ["FULL_WEEK", "Show Full Week"],
+                  ] as const
+                ).map(([mode, label]) => {
+                  const active = (timetable.visibilityMode || "DAY_OR_UPDATED") === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() =>
+                        setTimetable({ ...timetable, visibilityMode: mode })
+                      }
+                      className={`rounded-xl py-2 text-[11px] font-bold border cursor-pointer ${
+                        active
+                          ? "brand-gradient text-white border-purple-600"
+                          : "bg-[#f7f6fa] text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
               <input
                 type="text"
                 value={tableBroadcastNote}
                 onChange={(e) => setTableBroadcastNote(e.target.value)}
-                placeholder="Optional notification summary (e.g., Added venues for Monday & Tuesday lectures)"
+                placeholder="Optional notification summary (e.g., Added venues for Thursday lectures)"
                 className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs"
               />
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">

@@ -1,22 +1,64 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, User, CalendarDays, Table2 } from "lucide-react";
-import type { WeeklyTimetableData } from "@/lib/types";
+import { MapPin, User, CalendarDays, Table2, Clock } from "lucide-react";
+import type { TimetableCell, TimetableDayRow, WeeklyTimetableData } from "@/lib/types";
 
 interface WeeklyTimetableTableProps {
   timetable: WeeklyTimetableData;
 }
 
+function getTodayWatWeekday(): string {
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    timeZone: "Africa/Lagos",
+  })
+    .format(new Date())
+    .toUpperCase();
+}
+
 export function WeeklyTimetableTable({ timetable }: WeeklyTimetableTableProps) {
   const [viewType, setViewType] = useState<"table" | "cards">("table");
+
+  const todayName = getTodayWatWeekday();
+  const isFullWeek = timetable.visibilityMode === "FULL_WEEK";
+
+  // Filter days/cells: visible ONLY on the day of the lecture OR if Governor explicitly updated/added location
+  const visibleDays: TimetableDayRow[] = isFullWeek
+    ? timetable.days
+    : timetable.days
+        .map((dayRow) => {
+          const isLectureDay = dayRow.day.trim().toUpperCase() === todayName;
+          const filteredSlots: Record<string, TimetableCell | null> = {};
+          let hasAnyVisible = false;
+
+          for (const slot of timetable.timeSlots) {
+            const cell = dayRow.slots[slot];
+            if (!cell) {
+              filteredSlots[slot] = null;
+              continue;
+            }
+            const isGovernorUpdated = Boolean(
+              cell.updatedAt || (cell.location && cell.location.trim().length > 0)
+            );
+            if (isLectureDay || isGovernorUpdated) {
+              filteredSlots[slot] = cell;
+              hasAnyVisible = true;
+            } else {
+              filteredSlots[slot] = null;
+            }
+          }
+
+          return hasAnyVisible ? { day: dayRow.day, slots: filteredSlots } : null;
+        })
+        .filter((d): d is TimetableDayRow => Boolean(d));
 
   return (
     <div className="rounded-3xl bg-white p-4 shadow-xs border border-purple-100 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="inline-block rounded-full brand-gradient text-white px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
-            General Lecture Update
+            {isFullWeek ? "Weekly Lecture Update" : `Active Schedule • ${todayName}`}
           </span>
           <h2 className="text-base font-extrabold text-slate-900 mt-1">
             {timetable.title}
@@ -51,7 +93,23 @@ export function WeeklyTimetableTable({ timetable }: WeeklyTimetableTableProps) {
         </div>
       </div>
 
-      {viewType === "table" ? (
+      {!isFullWeek && (
+        <p className="text-[11px] text-purple-800 bg-purple-50 border border-purple-100 rounded-2xl px-3 py-2">
+          Showing today&apos;s lectures ({todayName}) and slots updated by the Class Governor. Other days unlock automatically on the day of the lecture or when updated.
+        </p>
+      )}
+
+      {visibleDays.length === 0 ? (
+        <div className="rounded-2xl bg-[#f7f6fa] p-6 text-center space-y-2 border border-purple-100">
+          <Clock className="w-8 h-8 text-purple-400 mx-auto" />
+          <p className="text-sm font-bold text-slate-900">
+            No lectures scheduled for {todayName}
+          </p>
+          <p className="text-xs text-slate-500">
+            Lectures appear automatically on the day of the lecture, and you will receive an instant notification whenever the Class Governor drops or updates a timetable slot.
+          </p>
+        </div>
+      ) : viewType === "table" ? (
         <div className="overflow-x-auto rounded-2xl border border-purple-100">
           <table className="w-full min-w-[680px] border-collapse text-center">
             <thead>
@@ -67,7 +125,7 @@ export function WeeklyTimetableTable({ timetable }: WeeklyTimetableTableProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-purple-100 text-[11px]">
-              {timetable.days.map((dayRow, idx) => (
+              {visibleDays.map((dayRow, idx) => (
                 <tr
                   key={dayRow.day}
                   className={idx % 2 === 0 ? "bg-[#f5f3ff]/60" : "bg-white"}
@@ -126,7 +184,7 @@ export function WeeklyTimetableTable({ timetable }: WeeklyTimetableTableProps) {
         </div>
       ) : (
         <div className="space-y-3">
-          {timetable.days.map((dayRow) => {
+          {visibleDays.map((dayRow) => {
             const entries = timetable.timeSlots
               .map((slot) => ({ slot, cell: dayRow.slots[slot] }))
               .filter((e) => Boolean(e.cell));
@@ -139,45 +197,39 @@ export function WeeklyTimetableTable({ timetable }: WeeklyTimetableTableProps) {
                 <p className="text-xs font-extrabold text-purple-800 tracking-wider">
                   {dayRow.day}
                 </p>
-                {entries.length === 0 ? (
-                  <p className="text-xs text-slate-400">No scheduled lectures</p>
-                ) : (
-                  <div className="space-y-2">
-                    {entries.map(({ slot, cell }) => (
-                      <div
-                        key={slot}
-                        className="rounded-xl bg-white p-3 border border-purple-100 flex items-start justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-extrabold text-slate-900">
-                            {cell!.course_code} — {cell!.course_title}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 mt-1">
-                            {cell!.lecturer && (
-                              <span className="inline-flex items-center gap-1 text-purple-700 font-semibold">
-                                <User className="w-3 h-3" />
-                                {cell!.lecturer}
-                              </span>
-                            )}
-                            <span
-                              className={`inline-flex items-center gap-1 font-bold ${
-                                cell!.location
-                                  ? "text-emerald-700"
-                                  : "text-slate-400"
-                              }`}
-                            >
-                              <MapPin className="w-3 h-3" />
-                              {cell!.location || "Location TBA"}
+                <div className="space-y-2">
+                  {entries.map(({ slot, cell }) => (
+                    <div
+                      key={slot}
+                      className="rounded-xl bg-white p-3 border border-purple-100 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-900">
+                          {cell!.course_code} — {cell!.course_title}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 mt-1">
+                          {cell!.lecturer && (
+                            <span className="inline-flex items-center gap-1 text-purple-700 font-semibold">
+                              <User className="w-3 h-3" />
+                              {cell!.lecturer}
                             </span>
-                          </div>
+                          )}
+                          <span
+                            className={`inline-flex items-center gap-1 font-bold ${
+                              cell!.location ? "text-emerald-700" : "text-slate-400"
+                            }`}
+                          >
+                            <MapPin className="w-3 h-3" />
+                            {cell!.location || "Location TBA"}
+                          </span>
                         </div>
-                        <span className="shrink-0 rounded-full bg-purple-100 text-purple-800 px-2.5 py-1 text-[10px] font-extrabold">
-                          {slot}
-                        </span>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <span className="shrink-0 rounded-full bg-purple-100 text-purple-800 px-2.5 py-1 text-[10px] font-extrabold">
+                        {slot}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             );
           })}
