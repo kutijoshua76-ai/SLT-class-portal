@@ -79,6 +79,42 @@ export const LEVEL_100_SECOND_SEMESTER_COURSES: ReadonlyArray<
   { id: "100l-2-slt104", code: "SLT104", title: "Glass-Blowing Technology", units: 2, status: "Compulsory" },
 ];
 
+export const LEVEL_200_FIRST_SEMESTER_COURSES: ReadonlyArray<
+  Omit<CgpaCourseRow, "score" | "grade">
+> = [
+  { id: "200l-1-chm213", code: "CHM213", title: "Analytical Chemistry", units: 2, status: "Compulsory" },
+  { id: "200l-1-cos201", code: "COS201", title: "Introductory Computer Programming", units: 2, status: "Compulsory" },
+  { id: "200l-1-csc231", code: "EKSU-CSC231", title: "Introductory Computer Programming", units: 2, status: "Compulsory" },
+  { id: "200l-1-ent211", code: "ENT211", title: "Entrepreneurship and Innovation", units: 2, status: "Compulsory" },
+  {
+    id: "200l-1-gey211",
+    code: "GEY211",
+    title: "Introduction to Structural Geology and Geological Map Interpretation",
+    units: 2,
+    status: "Compulsory",
+  },
+  { id: "200l-1-gey213", code: "GEY213", title: "Crystallography and Systematic Mineralogy", units: 2, status: "Compulsory" },
+  { id: "200l-1-gps205", code: "GPS205", title: "Introduction to Surveying", units: 3, status: "Compulsory" },
+  { id: "200l-1-phy205", code: "PHY205", title: "Thermal Physics", units: 2, status: "Compulsory" },
+  { id: "200l-1-slt201", code: "SLT201", title: "Instrument Maintenance I", units: 2, status: "Compulsory" },
+];
+
+export const LEVEL_200_SECOND_SEMESTER_COURSES: ReadonlyArray<
+  Omit<CgpaCourseRow, "score" | "grade">
+> = [
+  { id: "200l-2-chm210", code: "CHM210", title: "Physical Chemistry", units: 2, status: "Compulsory" },
+  { id: "200l-2-chm212", code: "CHM212", title: "Inorganic Chemistry", units: 2, status: "Compulsory" },
+  { id: "200l-2-eksu-gey202", code: "EKSU-GEY202", title: "Optical Mineralogy", units: 2, status: "Compulsory" },
+  { id: "200l-2-eksu-slt202", code: "EKSU-SLT202", title: "Geology Workshop Techniques", units: 2, status: "Compulsory" },
+  { id: "200l-2-gey202", code: "GEY202", title: "Optical Mineralogy", units: 2, status: "Compulsory" },
+  { id: "200l-2-gey212", code: "GEY212", title: "Introduction to Field Mapping", units: 2, status: "Compulsory" },
+  { id: "200l-2-gey214", code: "GEY214", title: "Invertebrate Paleontology", units: 2, status: "Compulsory" },
+  { id: "200l-2-gey216", code: "GEY216", title: "Introduction to Petrology", units: 2, status: "Compulsory" },
+  { id: "200l-2-gey218", code: "GEY218", title: "Principles of Stratigraphy", units: 2, status: "Compulsory" },
+  { id: "200l-2-gst212", code: "GST212", title: "Philosophy, Logic and Human Existence", units: 2, status: "Compulsory" },
+  { id: "200l-2-sta210", code: "STA210", title: "Statistics for Physical Sciences & Engineering", units: 3, status: "Compulsory" },
+];
+
 export function build100LevelSemesters(): CgpaSemester[] {
   return [
     {
@@ -104,12 +140,53 @@ export function build100LevelSemesters(): CgpaSemester[] {
   ];
 }
 
+export function build200LevelSemesters(): CgpaSemester[] {
+  return [
+    {
+      id: "200l-sem-1",
+      level: "200L",
+      name: "200L • First Semester",
+      courses: LEVEL_200_FIRST_SEMESTER_COURSES.map((c) => ({
+        ...c,
+        score: null,
+        grade: "",
+      })),
+    },
+    {
+      id: "200l-sem-2",
+      level: "200L",
+      name: "200L • Second Semester",
+      courses: LEVEL_200_SECOND_SEMESTER_COURSES.map((c) => ({
+        ...c,
+        score: null,
+        grade: "",
+      })),
+    },
+  ];
+}
+
+export function mergeWithMissingCurriculumSemesters(
+  data: StudentCgpaData
+): StudentCgpaData {
+  const existingIds = new Set(data.semesters.map((s) => s.id));
+  const nextSemesters = [...data.semesters];
+  for (const s of [...build100LevelSemesters(), ...build200LevelSemesters()]) {
+    if (!existingIds.has(s.id)) {
+      nextSemesters.push(s);
+    }
+  }
+  return {
+    ...data,
+    semesters: nextSemesters,
+  };
+}
+
 export function createDefaultCgpaData(): StudentCgpaData {
   return {
     scale: 5,
     priorCgpa: null,
     priorUnits: null,
-    semesters: build100LevelSemesters(),
+    semesters: [...build100LevelSemesters(), ...build200LevelSemesters()],
     updatedAt: new Date().toISOString(),
   };
 }

@@ -21,12 +21,14 @@ import {
 import type { StudentRecord } from "@/lib/types";
 import {
   build100LevelSemesters,
+  build200LevelSemesters,
   computeCumulativeStats,
   computeSemesterStats,
   createDefaultCgpaData,
   gradeToPoint,
   isLegacyPlaceholderCgpaData,
   isValidLetterGrade,
+  mergeWithMissingCurriculumSemesters,
   parseGradeSheetFile,
   scoreToGrade,
   type CgpaCourseRow,
@@ -53,6 +55,7 @@ export function CgpaView({
   const storageKey = `${LOCAL_CGPA_PREFIX}${student?.id || "guest"}`;
 
   const [data, setData] = useState<StudentCgpaData>(createDefaultCgpaData);
+  const [activeLevel, setActiveLevel] = useState<"100L" | "200L" | "ALL">("100L");
   const [activeSemId, setActiveSemId] = useState<string>("100l-sem-1");
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [showTools, setShowTools] = useState(false);
@@ -67,9 +70,10 @@ export function CgpaView({
       if (localRaw) {
         const parsed = JSON.parse(localRaw) as StudentCgpaData;
         if (parsed?.semesters?.length && !isLegacyPlaceholderCgpaData(parsed)) {
-          setData(parsed);
-          setActiveSemId(parsed.semesters[0].id);
-          if (parsed.priorCgpa !== null || parsed.priorUnits !== null) {
+          const merged = mergeWithMissingCurriculumSemesters(parsed);
+          setData(merged);
+          setActiveSemId(merged.semesters[0].id);
+          if (merged.priorCgpa !== null || merged.priorUnits !== null) {
             setShowPrior(true);
           }
         }
@@ -84,15 +88,16 @@ export function CgpaView({
         .then((res) => {
           if (!mounted || !res?.cgpaData?.semesters?.length) return;
           if (isLegacyPlaceholderCgpaData(res.cgpaData)) return;
-          setData(res.cgpaData);
-          setActiveSemId(res.cgpaData.semesters[0].id);
+          const merged = mergeWithMissingCurriculumSemesters(res.cgpaData);
+          setData(merged);
+          setActiveSemId(merged.semesters[0].id);
           if (
-            res.cgpaData.priorCgpa !== null ||
-            res.cgpaData.priorUnits !== null
+            merged.priorCgpa !== null ||
+            merged.priorUnits !== null
           ) {
             setShowPrior(true);
           }
-          localStorage.setItem(storageKey, JSON.stringify(res.cgpaData));
+          localStorage.setItem(storageKey, JSON.stringify(merged));
         })
         .catch(() => undefined);
     }
@@ -102,10 +107,38 @@ export function CgpaView({
     };
   }, [student?.id, storageKey]);
 
+  function getSemesterLevel(sem: StudentCgpaData["semesters"][number]): "100L" | "200L" | "CUSTOM" {
+    if (sem.level === "100L" || sem.id.startsWith("100l")) return "100L";
+    if (sem.level === "200L" || sem.id.startsWith("200l")) return "200L";
+    return "CUSTOM";
+  }
+
+  const visibleSemesters =
+    activeLevel === "ALL"
+      ? data.semesters
+      : data.semesters.filter((s) => {
+          const lvl = getSemesterLevel(s);
+          return lvl === activeLevel || lvl === "CUSTOM";
+        });
+
   const activeSemester =
-    data.semesters.find((s) => s.id === activeSemId) || data.semesters[0];
+    visibleSemesters.find((s) => s.id === activeSemId) ||
+    visibleSemesters[0] ||
+    data.semesters[0];
 
   const cumulative = computeCumulativeStats(data);
+  const level100Stats = computeCumulativeStats({
+    ...data,
+    priorCgpa: null,
+    priorUnits: null,
+    semesters: data.semesters.filter((s) => getSemesterLevel(s) === "100L"),
+  });
+  const level200Stats = computeCumulativeStats({
+    ...data,
+    priorCgpa: null,
+    priorUnits: null,
+    semesters: data.semesters.filter((s) => getSemesterLevel(s) === "200L"),
+  });
   const activeSemStats = activeSemester
     ? computeSemesterStats(activeSemester.courses, data.scale)
     : { gpa: 0, totalUnits: 0, registeredUnits: 0, totalPoints: 0, gradedCount: 0, totalCount: 0 };
@@ -144,29 +177,69 @@ export function CgpaView({
     updateAndCache({ ...data, scale, semesters: nextSemesters });
   }
 
-  function handleLoad100LevelCourses() {
-    const fresh100L = build100LevelSemesters();
+  function handleSelectLevel(lvl: "100L" | "200L" | "ALL") {
+    setActiveLevel(lvl);
+    setEditingCourseId(null);
+    if (lvl !== "ALL") {
+      const firstForLevel = data.semesters.find((s) => getSemesterLevel(s) === lvl);
+      if (firstForLevel) setActiveSemId(firstForLevel.id);
+    }
+  }
+
+  function handleJumpToSemester(sem: StudentCgpaData["semesters"][number]) {
+    const lvl = getSemesterLevel(sem);
+    if (lvl === "100L" || lvl === "200L") {
+      setActiveLevel(lvl);
+    } else {
+      setActiveLevel("ALL");
+    }
+    setActiveSemId(sem.id);
+    setEditingCourseId(null);
+  }
+
+  function handleReloadLevelCourses() {
+    if (activeLevel === "100L") {
+      const others = data.semesters.filter((s) => getSemesterLevel(s) !== "100L");
+      const fresh100L = build100LevelSemesters();
+      updateAndCache({ ...data, semesters: [...fresh100L, ...others] });
+      setActiveSemId("100l-sem-1");
+      setEditingCourseId(null);
+      showMsg("ok", "100 Level First & Second Semester courses reloaded cleanly.");
+      return;
+    }
+    if (activeLevel === "200L") {
+      const others = data.semesters.filter((s) => getSemesterLevel(s) !== "200L");
+      const fresh200L = build200LevelSemesters();
+      updateAndCache({ ...data, semesters: [...others, ...fresh200L] });
+      setActiveSemId("200l-sem-1");
+      setEditingCourseId(null);
+      showMsg("ok", "200 Level First & Second Semester courses reloaded cleanly.");
+      return;
+    }
+    const freshAll = [...build100LevelSemesters(), ...build200LevelSemesters()];
     updateAndCache({
       ...data,
       priorCgpa: null,
       priorUnits: null,
-      semesters: fresh100L,
+      semesters: freshAll,
     });
     setActiveSemId("100l-sem-1");
     setEditingCourseId(null);
-    showMsg("ok", "100 Level First & Second Semester courses loaded! Tap your grades below.");
+    showMsg("ok", "All 100L & 200L First and Second Semester courses reloaded.");
   }
 
   function handleAddSemester() {
     const num = data.semesters.length + 1;
     const newId = `sem-${Date.now()}`;
+    const levelLabel = activeLevel === "ALL" ? "" : `${activeLevel} • `;
     const next: StudentCgpaData = {
       ...data,
       semesters: [
         ...data.semesters,
         {
           id: newId,
-          name: `Semester ${num}`,
+          ...(activeLevel !== "ALL" ? { level: activeLevel } : {}),
+          name: `${levelLabel}Extra Semester ${num}`,
           courses: [
             {
               id: `c-${Date.now()}`,
@@ -392,35 +465,52 @@ export function CgpaView({
         </div>
       </div>
 
-      {/* Level Switcher Bar (100L Active, Ready for 200L Next) */}
+      {/* Level Switcher Bar (100L, 200L, All Semesters) */}
       <div className="flex items-center justify-between gap-2 bg-white rounded-2xl p-2 shadow-xs border border-purple-100">
-        <div className="flex items-center gap-1.5">
-          <span className="rounded-xl brand-gradient text-white px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs">
-            <BookOpen className="w-3.5 h-3.5" />
-            100 Level
-          </span>
-          <span className="rounded-xl bg-[#f7f6fa] text-slate-400 px-3 py-1.5 text-xs font-bold border border-slate-100">
-            200 Level (Next)
-          </span>
+        <div className="flex items-center gap-1 overflow-x-auto">
+          {(
+            [
+              { id: "100L", label: "100 Level" },
+              { id: "200L", label: "200 Level" },
+              { id: "ALL", label: "All" },
+            ] as const
+          ).map((lvl) => {
+            const isSelected = activeLevel === lvl.id;
+            return (
+              <button
+                key={lvl.id}
+                type="button"
+                onClick={() => handleSelectLevel(lvl.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                  isSelected
+                    ? "brand-gradient text-white shadow-2xs"
+                    : "bg-[#f7f6fa] text-slate-600 hover:bg-purple-50"
+                }`}
+              >
+                {isSelected && <BookOpen className="w-3.5 h-3.5" />}
+                {lvl.label}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
-          onClick={handleLoad100LevelCourses}
-          title="Reload official EKSU 100 Level 1st & 2nd Semester courses"
+          onClick={handleReloadLevelCourses}
+          title={`Reload official EKSU ${activeLevel === "ALL" ? "100L & 200L" : activeLevel} courses`}
           className="rounded-xl bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-2.5 py-1.5 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition shrink-0"
         >
           <RotateCcw className="w-3 h-3" />
-          Load 100L
+          {activeLevel === "ALL" ? "Reset All" : `Reset ${activeLevel}`}
         </button>
       </div>
 
-      {/* Live Purple Gradient CGPA & Semester GPA Card */}
+      {/* Live Purple Gradient CGPA & Per-Semester GPA Card */}
       <div className="relative overflow-hidden rounded-3xl brand-gradient text-white p-5 shadow-[0_12px_28px_rgba(147,51,234,0.28)] space-y-4">
         <Sparkles className="w-5 h-5 text-white/35 absolute right-4 top-4 pointer-events-none" />
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-purple-100">
-              Cumulative CGPA (Both Semesters)
+              Cumulative CGPA (100L + 200L)
             </p>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-4xl font-extrabold tracking-tight">
@@ -443,7 +533,7 @@ export function CgpaView({
           </div>
         </div>
 
-        {/* Per-Semester Live GPA Summary Pills */}
+        {/* All Semesters Live GPA Breakdown Grid */}
         <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/20">
           {data.semesters.map((sem) => {
             const st = computeSemesterStats(sem.courses, data.scale);
@@ -452,7 +542,7 @@ export function CgpaView({
               <button
                 key={sem.id}
                 type="button"
-                onClick={() => setActiveSemId(sem.id)}
+                onClick={() => handleJumpToSemester(sem)}
                 className={`rounded-2xl px-3 py-2 text-left transition cursor-pointer border ${
                   isSelected
                     ? "bg-white text-purple-900 border-white shadow-sm"
@@ -461,7 +551,7 @@ export function CgpaView({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[10px] font-extrabold uppercase tracking-wide truncate">
-                    {sem.name.replace("100L • ", "")}
+                    {sem.name.replace("First Semester", "1st Sem").replace("Second Semester", "2nd Sem")}
                   </span>
                   <span
                     className={`text-[10px] font-bold ${
@@ -472,7 +562,7 @@ export function CgpaView({
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between mt-0.5">
-                  <span className="text-lg font-extrabold leading-tight">
+                  <span className="text-base font-extrabold leading-tight">
                     {st.gpa.toFixed(2)} GPA
                   </span>
                   <span
@@ -488,13 +578,18 @@ export function CgpaView({
           })}
         </div>
 
-        <div className="flex items-center justify-between text-[11px] text-purple-100 pt-1">
-          <span>
-            Graded Courses: <strong className="text-white">{cumulative.totalCourses}</strong>
-          </span>
-          <span>
-            Total Graded Units: <strong className="text-white">{cumulative.totalUnits}</strong>
-          </span>
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-[11px] text-purple-100 text-center">
+          <div>
+            100L GPA:{" "}
+            <strong className="text-white">{level100Stats.cgpa.toFixed(2)}</strong>
+          </div>
+          <div className="border-x border-white/20">
+            200L GPA:{" "}
+            <strong className="text-white">{level200Stats.cgpa.toFixed(2)}</strong>
+          </div>
+          <div>
+            Units: <strong className="text-white">{cumulative.totalUnits}</strong>
+          </div>
         </div>
       </div>
 
@@ -524,7 +619,7 @@ export function CgpaView({
 
       {/* Semester Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {data.semesters.map((sem) => {
+        {visibleSemesters.map((sem) => {
           const active = sem.id === activeSemester?.id;
           return (
             <button
