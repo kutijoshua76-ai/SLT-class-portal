@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import type { StudentCgpaData } from "@/lib/cgpa";
 import { generateUniqueIdCode } from "@/lib/utils/id-code";
 import {
   DEFAULT_PORTAL_CONFIG,
@@ -997,6 +998,25 @@ export const localSqliteDb: PortalDatabase = {
     db.prepare(
       "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
     ).run("important_notices", JSON.stringify(next), now);
+  },
+
+  async getStudentCgpa(studentId: string): Promise<StudentCgpaData | null> {
+    const db = getSqlite();
+    const row = db
+      .prepare("SELECT value FROM portal_settings WHERE key = ?")
+      .get(`cgpa_${studentId}`) as { value: string } | undefined;
+    if (!row) return null;
+    return JSON.parse(row.value) as StudentCgpaData;
+  },
+
+  async saveStudentCgpa(studentId: string, data: StudentCgpaData): Promise<StudentCgpaData> {
+    const db = getSqlite();
+    const now = new Date().toISOString();
+    const next: StudentCgpaData = { ...data, updatedAt: now };
+    db.prepare(
+      "INSERT INTO portal_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    ).run(`cgpa_${studentId}`, JSON.stringify(next), now);
+    return next;
   },
 
   async logAudit(entry): Promise<void> {

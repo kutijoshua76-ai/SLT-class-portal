@@ -6,6 +6,7 @@ import {
   Bell,
   BellRing,
   BookOpen,
+  Calculator,
   CheckCircle2,
   ChevronRight,
   GraduationCap,
@@ -30,7 +31,7 @@ import type { DashboardStats } from "@/lib/db/interface";
 import { StudentAuthCard } from "../StudentAuthCard";
 import { StudentAvatar } from "../StudentAvatar";
 
-export type PortalTab = "home" | "timetable" | "dues" | "profile";
+export type PortalTab = "home" | "timetable" | "dues" | "profile" | "cgpa";
 
 interface HomeViewProps {
   config: PortalConfig;
@@ -130,7 +131,15 @@ export function HomeView({
           />
         </button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate("cgpa")}
+            title="GPA & CGPA Calculator"
+            className="w-10 h-10 rounded-full bg-white shadow-xs border border-slate-100 flex items-center justify-center text-purple-700 hover:bg-purple-50 transition cursor-pointer"
+          >
+            <Calculator className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => onNavigate("dues")}
@@ -439,6 +448,30 @@ export function HomeView({
           </p>
         </button>
       </div>
+
+      {/* Quick CGPA Calculator Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate("cgpa")}
+        className="w-full text-left rounded-3xl bg-white p-4 shadow-xs border border-purple-100 hover:border-purple-300 transition flex items-center justify-between gap-3 cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-full bg-[#efe7fd] text-purple-700 flex items-center justify-center shrink-0">
+            <Calculator className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold text-slate-900">
+              GPA &amp; CGPA Calculator
+            </p>
+            <p className="text-[11px] text-slate-500 truncate">
+              Upload your grade sheet (CSV/Excel) or enter scores to compute CGPA
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 rounded-full brand-gradient text-white px-3 py-1.5 text-[11px] font-extrabold">
+          Calculate
+        </span>
+      </button>
 
       {/* My Courses Section ONLY (Matches Reference Mockup — No Timetable Slots/Locations Mixed Here) */}
       <div className="space-y-3">

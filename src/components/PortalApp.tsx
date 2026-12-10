@@ -28,6 +28,7 @@ import { HomeView, type PortalTab } from "./views/HomeView";
 import { TimetableView } from "./views/TimetableView";
 import { ClassDuesView } from "./views/ClassDuesView";
 import { ProfileView } from "./views/ProfileView";
+import { CgpaView } from "./views/CgpaView";
 import { PhotoOnboardingModal } from "./PhotoOnboardingModal";
 
 const SEEN_NOTIF_STORAGE_KEY = "slt_geology_seen_notifications";
@@ -318,6 +319,13 @@ export function PortalApp({
             lectures={lectures}
             onStudentLogin={handleStudentLogin}
             onLogout={handleLogout}
+            onNavigate={setActiveTab}
+          />
+        )}
+
+        {activeTab === "cgpa" && (
+          <CgpaView
+            student={student}
             onNavigate={setActiveTab}
           />
         )}

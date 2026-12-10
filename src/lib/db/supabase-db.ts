@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import type { StudentCgpaData } from "@/lib/cgpa";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   DEFAULT_PORTAL_CONFIG,
@@ -849,6 +850,29 @@ export const supabaseDb: PortalDatabase = {
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
+  },
+
+  async getStudentCgpa(studentId: string): Promise<StudentCgpaData | null> {
+    const supabase = getClient();
+    const { data } = await supabase
+      .from("portal_settings")
+      .select("value")
+      .eq("key", `cgpa_${studentId}`)
+      .maybeSingle();
+    return (data?.value as StudentCgpaData | null) ?? null;
+  },
+
+  async saveStudentCgpa(studentId: string, data: StudentCgpaData): Promise<StudentCgpaData> {
+    const supabase = getClient();
+    const now = new Date().toISOString();
+    const next: StudentCgpaData = { ...data, updatedAt: now };
+    const { error } = await supabase.from("portal_settings").upsert({
+      key: `cgpa_${studentId}`,
+      value: next,
+      updated_at: now,
+    });
+    if (error) throw new Error(error.message);
+    return next;
   },
 
   async logAudit(entry): Promise<void> {

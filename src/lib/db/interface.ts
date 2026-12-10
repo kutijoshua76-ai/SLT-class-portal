@@ -1,3 +1,4 @@
+import type { StudentCgpaData } from "@/lib/cgpa";
 import type {
   AdminPermissions,
   AdminRecord,
@@ -140,6 +141,10 @@ export interface PortalDatabase {
     createdBy: string;
   }): Promise<ImportantNotice>;
   deleteImportantNotice(id: string): Promise<void>;
+
+  // Student CGPA Persistence
+  getStudentCgpa(studentId: string): Promise<StudentCgpaData | null>;
+  saveStudentCgpa(studentId: string, data: StudentCgpaData): Promise<StudentCgpaData>;
 
   // Audit & Backup
   logAudit(entry: {

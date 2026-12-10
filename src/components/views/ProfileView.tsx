@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   BookOpen,
+  Calculator,
   Camera,
   CheckCircle2,
   Crown,
@@ -28,6 +29,7 @@ import { BrandCrest } from "../BrandCrest";
 import { DigitalIdCard } from "../DigitalIdCard";
 import { StudentAuthCard } from "../StudentAuthCard";
 import { StudentAvatar } from "../StudentAvatar";
+import { computeCumulativeStats, type StudentCgpaData } from "@/lib/cgpa";
 import type { PortalTab } from "./HomeView";
 
 interface ProfileViewProps {
@@ -61,16 +63,31 @@ export function ProfileView({
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
 
   const [submissions, setSubmissions] = useState<PaymentSubmissionRecord[]>([]);
+  const [cgpaData, setCgpaData] = useState<StudentCgpaData | null>(null);
 
   useEffect(() => {
     if (!student) {
       setSubmissions([]);
+      setCgpaData(null);
       return;
     }
     fetch("/api/payments/my", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.submissions) setSubmissions(d.submissions);
+      })
+      .catch(() => undefined);
+
+    try {
+      const localRaw = localStorage.getItem(`slt_geology_cgpa_${student.id}`);
+      if (localRaw) setCgpaData(JSON.parse(localRaw) as StudentCgpaData);
+    } catch {
+      // ignore
+    }
+    fetch("/api/student/cgpa", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.cgpaData) setCgpaData(d.cgpaData);
       })
       .catch(() => undefined);
   }, [student?.id, student?.payment_status]);
@@ -385,9 +402,47 @@ export function ProfileView({
 
       {/* 5. Academic & Dues Progress (Exact Match to "Academic Progress" Cards with Circular Right Badge) */}
       <div className="space-y-2.5 pt-1">
-        <h3 className="text-sm font-extrabold text-slate-900 px-1">
-          Academic Progress
-        </h3>
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-sm font-extrabold text-slate-900">
+            Academic Progress
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate("cgpa")}
+            className="inline-flex items-center gap-1 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1 text-[11px] font-extrabold cursor-pointer transition"
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            {cgpaData ? "CGPA Calculator" : "Calculate CGPA"}
+          </button>
+        </div>
+
+        {cgpaData && (() => {
+          const cgpaStats = computeCumulativeStats(cgpaData);
+          return (
+            <button
+              type="button"
+              onClick={() => onNavigate("cgpa")}
+              className="w-full text-left rounded-2xl bg-white p-3.5 shadow-xs border border-purple-200 hover:border-purple-400 transition flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-[#efe7fd] text-purple-700 flex items-center justify-center shrink-0">
+                  <Calculator className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900">
+                    Saved CGPA • {cgpaStats.standing}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {cgpaStats.totalUnits} Total Units • {cgpaStats.totalCourses} Course(s) ({cgpaData.scale}.0 scale)
+                  </p>
+                </div>
+              </div>
+              <span className="w-10 h-10 rounded-full brand-gradient text-white flex items-center justify-center text-xs font-extrabold shrink-0">
+                {cgpaStats.cgpa.toFixed(2)}
+              </span>
+            </button>
+          );
+        })()}
 
         <div className="rounded-2xl bg-white p-3.5 shadow-xs border border-slate-100 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
