@@ -668,6 +668,115 @@ export function CgpaView({
         </div>
       )}
 
+      {/* Optional Import & Carry-Forward Tools (Top for Easy Access) */}
+      <div className="rounded-3xl bg-white p-4 shadow-xs border border-purple-100 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowTools((v) => !v)}
+          className="w-full flex items-center justify-between text-left cursor-pointer"
+        >
+          <div>
+            <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+              <FileUp className="w-4 h-4 text-purple-600" />
+              Upload CSV/Excel Sheet or Carry Forward Prior CGPA
+            </p>
+            <p className="text-[11px] text-slate-500">
+              Optional bulk grade sheet upload &amp; previous CGPA settings
+            </p>
+          </div>
+          <span className="rounded-full bg-[#efe7fd] text-purple-800 px-3 py-1 text-[11px] font-bold shrink-0">
+            {showTools ? "Hide" : "Open"}
+          </span>
+        </button>
+
+        {showTools && (
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-600 font-semibold">
+                Import CSV/Excel into {activeSemester?.name}
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="shrink-0 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1.5 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                Template
+              </button>
+            </div>
+
+            <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3 cursor-pointer transition">
+              <FileUp className="w-4 h-4 text-purple-600" />
+              <span className="text-xs font-bold text-slate-700">
+                Tap to upload grade sheet (.xlsx, .xls, .csv)
+              </span>
+              <input
+                type="file"
+                accept=".csv,.xlsx,.xls"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+            </label>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowPrior((v) => !v)}
+                className="text-xs font-extrabold text-purple-800 hover:underline cursor-pointer"
+              >
+                {showPrior
+                  ? "Hide Previous CGPA Fields"
+                  : "+ Include Previous CGPA & Units"}
+              </button>
+              {showPrior && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Previous CGPA
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={data.scale}
+                      value={data.priorCgpa ?? ""}
+                      onChange={(e) =>
+                        updateAndCache({
+                          ...data,
+                          priorCgpa:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="e.g. 4.15"
+                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Previous Total Units
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={data.priorUnits ?? ""}
+                      onChange={(e) =>
+                        updateAndCache({
+                          ...data,
+                          priorUnits:
+                            e.target.value === "" ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="e.g. 40"
+                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Quick Instructions Strip */}
       <div className="rounded-2xl bg-[#efe7fd] border border-purple-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px] text-purple-950">
         <span>
@@ -921,115 +1030,6 @@ export function CgpaView({
           </div>
         </div>
       )}
-
-      {/* Optional Import & Carry-Forward Tools */}
-      <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowTools((v) => !v)}
-          className="w-full flex items-center justify-between text-left cursor-pointer"
-        >
-          <div>
-            <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-              <FileUp className="w-4 h-4 text-purple-600" />
-              Upload CSV/Excel Sheet or Carry Forward Prior CGPA
-            </p>
-            <p className="text-[11px] text-slate-500">
-              Optional bulk grade sheet upload &amp; previous CGPA settings
-            </p>
-          </div>
-          <span className="rounded-full bg-[#efe7fd] text-purple-800 px-3 py-1 text-[11px] font-bold shrink-0">
-            {showTools ? "Hide" : "Open"}
-          </span>
-        </button>
-
-        {showTools && (
-          <div className="space-y-3 pt-2 border-t border-slate-100">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-600 font-semibold">
-                Import CSV/Excel into {activeSemester?.name}
-              </p>
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="shrink-0 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1.5 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                Template
-              </button>
-            </div>
-
-            <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3 cursor-pointer transition">
-              <FileUp className="w-4 h-4 text-purple-600" />
-              <span className="text-xs font-bold text-slate-700">
-                Tap to upload grade sheet (.xlsx, .xls, .csv)
-              </span>
-              <input
-                type="file"
-                accept=".csv,.xlsx,.xls"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
-
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <button
-                type="button"
-                onClick={() => setShowPrior((v) => !v)}
-                className="text-xs font-extrabold text-purple-800 hover:underline cursor-pointer"
-              >
-                {showPrior
-                  ? "Hide Previous CGPA Fields"
-                  : "+ Include Previous CGPA & Units"}
-              </button>
-              {showPrior && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      Previous CGPA
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max={data.scale}
-                      value={data.priorCgpa ?? ""}
-                      onChange={(e) =>
-                        updateAndCache({
-                          ...data,
-                          priorCgpa:
-                            e.target.value === "" ? null : Number(e.target.value),
-                        })
-                      }
-                      placeholder="e.g. 4.15"
-                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      Previous Total Units
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={data.priorUnits ?? ""}
-                      onChange={(e) =>
-                        updateAndCache({
-                          ...data,
-                          priorUnits:
-                            e.target.value === "" ? null : Number(e.target.value),
-                        })
-                      }
-                      placeholder="e.g. 40"
-                      className="w-full rounded-xl bg-[#f7f6fa] border border-slate-200 px-3 py-2 text-xs font-bold"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* EKSU Grading Key Reference */}
       <div className="rounded-3xl bg-white p-4 shadow-xs border border-slate-100 space-y-2">
