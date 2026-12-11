@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { StudentRecord } from "@/lib/types";
 import {
+  OFFICIAL_CURRICULUM_SEMESTER_IDS,
   build100LevelSemesters,
   build200LevelSemesters,
   build300LevelSemesters,
@@ -73,6 +74,9 @@ export function CgpaView({
         if (parsed?.semesters?.length && !isLegacyPlaceholderCgpaData(parsed)) {
           const merged = mergeWithMissingCurriculumSemesters(parsed);
           setData(merged);
+          if (merged.semesters.length !== parsed.semesters.length) {
+            localStorage.setItem(storageKey, JSON.stringify(merged));
+          }
           const sem300 = merged.semesters.find((s) => s.id === "300l-sem-1");
           setActiveSemId(sem300 ? sem300.id : merged.semesters[0].id);
           if (!sem300) setActiveLevel("ALL");
@@ -103,6 +107,13 @@ export function CgpaView({
             setShowPrior(true);
           }
           localStorage.setItem(storageKey, JSON.stringify(merged));
+          if (merged.semesters.length !== res.cgpaData.semesters.length) {
+            fetch("/api/student/cgpa", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ cgpaData: merged }),
+            }).catch(() => undefined);
+          }
         })
         .catch(() => undefined);
     }
@@ -288,6 +299,10 @@ export function CgpaView({
   }
 
   function handleDeleteSemester(semId: string) {
+    if (OFFICIAL_CURRICULUM_SEMESTER_IDS.has(semId)) {
+      showMsg("err", "Official EKSU semesters cannot be removed — use Clear Grades instead.");
+      return;
+    }
     if (data.semesters.length <= 1) {
       showMsg("err", "At least one semester is required.");
       return;
@@ -714,15 +729,16 @@ export function CgpaView({
                   Clear Grades
                 </button>
               )}
-              {data.semesters.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteSemester(activeSemester.id)}
-                  className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
-                >
-                  Remove
-                </button>
-              )}
+              {data.semesters.length > 1 &&
+                !OFFICIAL_CURRICULUM_SEMESTER_IDS.has(activeSemester.id) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSemester(activeSemester.id)}
+                    className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
             </div>
           </div>
 

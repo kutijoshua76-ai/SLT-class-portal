@@ -213,23 +213,31 @@ export function build300LevelSemesters(): CgpaSemester[] {
   ];
 }
 
+export const OFFICIAL_CURRICULUM_SEMESTER_IDS = new Set([
+  "100l-sem-1",
+  "100l-sem-2",
+  "200l-sem-1",
+  "200l-sem-2",
+  "300l-sem-1",
+]);
+
 export function mergeWithMissingCurriculumSemesters(
   data: StudentCgpaData
 ): StudentCgpaData {
-  const existingIds = new Set(data.semesters.map((s) => s.id));
-  const nextSemesters = [...data.semesters];
-  for (const s of [
+  const byId = new Map(data.semesters.map((s) => [s.id, s]));
+  const orderedOfficial = [
     ...build100LevelSemesters(),
     ...build200LevelSemesters(),
     ...build300LevelSemesters(),
-  ]) {
-    if (!existingIds.has(s.id)) {
-      nextSemesters.push(s);
-    }
-  }
+  ].map((canonical) => byId.get(canonical.id) ?? canonical);
+
+  const customSemesters = data.semesters.filter(
+    (s) => !OFFICIAL_CURRICULUM_SEMESTER_IDS.has(s.id)
+  );
+
   return {
     ...data,
-    semesters: nextSemesters,
+    semesters: [...orderedOfficial, ...customSemesters],
   };
 }
 
