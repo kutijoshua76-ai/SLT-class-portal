@@ -115,6 +115,39 @@ export const LEVEL_200_SECOND_SEMESTER_COURSES: ReadonlyArray<
   { id: "200l-2-sta210", code: "STA210", title: "Statistics for Physical Sciences & Engineering", units: 3, status: "Compulsory" },
 ];
 
+export const LEVEL_300_FIRST_SEMESTER_COURSES: ReadonlyArray<
+  Omit<CgpaCourseRow, "score" | "grade">
+> = [
+  { id: "300l-1-stg305", code: "EKSU-STG 305", title: "Igneous Petrology", units: 2, status: "Compulsory" },
+  { id: "300l-1-stg315", code: "EKSU-STG 315", title: "Metamorphic Petrology", units: 2, status: "Compulsory" },
+  { id: "300l-1-stg319", code: "EKSU-STG 319", title: "Introductory Geochemistry", units: 2, status: "Compulsory" },
+  { id: "300l-1-stg323", code: "EKSU-STG 323", title: "Sedimentology/Sedimentary Petrology", units: 2, status: "Compulsory" },
+  { id: "300l-1-gey311", code: "GEY 311", title: "Principles of Geophysics", units: 2, status: "Compulsory" },
+  {
+    id: "300l-1-gey305",
+    code: "GEY 305",
+    title: "Sedimentary Depositional Environments and Basins of Africa",
+    units: 2,
+    status: "Compulsory",
+  },
+  { id: "300l-1-gey313", code: "GEY 313", title: "Structural Geology", units: 3, status: "Compulsory" },
+  {
+    id: "300l-1-slt301",
+    code: "SLT 301",
+    title: "Entrepreneurship and Management of SLT Business Venture",
+    units: 2,
+    status: "Compulsory",
+  },
+  { id: "300l-1-slt311", code: "EKSU-SLT 311", title: "General Laboratory Techniques", units: 2, status: "Compulsory" },
+  {
+    id: "300l-1-lsc301",
+    code: "LSC 301",
+    title: "Research Ethics, Integrity & Professional Conduct in the Life Sciences",
+    units: 0,
+    status: "Compulsory",
+  },
+];
+
 export function build100LevelSemesters(): CgpaSemester[] {
   return [
     {
@@ -165,12 +198,31 @@ export function build200LevelSemesters(): CgpaSemester[] {
   ];
 }
 
+export function build300LevelSemesters(): CgpaSemester[] {
+  return [
+    {
+      id: "300l-sem-1",
+      level: "300L",
+      name: "300L • First Semester",
+      courses: LEVEL_300_FIRST_SEMESTER_COURSES.map((c) => ({
+        ...c,
+        score: null,
+        grade: "",
+      })),
+    },
+  ];
+}
+
 export function mergeWithMissingCurriculumSemesters(
   data: StudentCgpaData
 ): StudentCgpaData {
   const existingIds = new Set(data.semesters.map((s) => s.id));
   const nextSemesters = [...data.semesters];
-  for (const s of [...build100LevelSemesters(), ...build200LevelSemesters()]) {
+  for (const s of [
+    ...build100LevelSemesters(),
+    ...build200LevelSemesters(),
+    ...build300LevelSemesters(),
+  ]) {
     if (!existingIds.has(s.id)) {
       nextSemesters.push(s);
     }
@@ -186,7 +238,11 @@ export function createDefaultCgpaData(): StudentCgpaData {
     scale: 5,
     priorCgpa: null,
     priorUnits: null,
-    semesters: [...build100LevelSemesters(), ...build200LevelSemesters()],
+    semesters: [
+      ...build100LevelSemesters(),
+      ...build200LevelSemesters(),
+      ...build300LevelSemesters(),
+    ],
     updatedAt: new Date().toISOString(),
   };
 }
