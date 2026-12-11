@@ -10,7 +10,9 @@ import {
   Calculator,
   CheckCircle2,
   Download,
+  FileText,
   FileUp,
+  Loader2,
   Pencil,
   Plus,
   RotateCcw,
@@ -31,7 +33,6 @@ import {
   isLegacyPlaceholderCgpaData,
   isValidLetterGrade,
   mergeWithMissingCurriculumSemesters,
-  parseGradeSheetFile,
   scoreToGrade,
   type CgpaCourseRow,
   type CourseGradeInput,
@@ -39,6 +40,8 @@ import {
   type LetterGrade,
   type StudentCgpaData,
 } from "@/lib/cgpa";
+import { extractGradesFromImageFile } from "@/lib/notifications/browser-ocr";
+import type { ResultExtractionOutput } from "@/lib/parsers/result-extractor";
 import type { PortalTab } from "./HomeView";
 
 const LOCAL_CGPA_PREFIX = "slt_geology_cgpa_";
@@ -61,6 +64,10 @@ export function CgpaView({
   const [activeSemId, setActiveSemId] = useState<string>("300l-sem-1");
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [showTools, setShowTools] = useState(false);
+  const [uploadTargetSemId, setUploadTargetSemId] = useState<string>("AUTO");
+  const [extracting, setExtracting] = useState(false);
+  const [extractStatus, setExtractStatus] = useState<string | null>(null);
+  const [extractPct, setExtractPct] = useState<number>(0);
   const [showPrior, setShowPrior] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -392,37 +399,164 @@ export function CgpaView({
     updateAndCache({ ...data, semesters: nextSemesters });
   }
 
+  function applyExtractedGrades(result: ResultExtractionOutput) {
+    if (!result.extracted || result.extracted.length === 0) {
+      showMsg(
+        "err",
+        "Could not detect course grades from that file. Make sure course codes (e.g. BIO101, GEY 313) and grades (A–F) or scores (0–100) are clearly visible, or pick the exact Target Semester above."
+      );
+      return;
+    }
+
+    const normKey = (raw: string) =>
+      raw
+        .toUpperCase()
+        .replace(/\bEKSU[-\s]?/g, "")
+        .replace(/[^A-Z0-9]/g, "");
+
+    let updatedCount = 0;
+    let addedCount = 0;
+    const touchedSemesters = new Set<string>();
+
+    const nextSemesters = data.semesters.map((sem) => {
+      const itemsForSem = result.extracted.filter((item) => {
+        const destId =
+          uploadTargetSemId === "AUTO"
+            ? item.semesterId || result.detectedSemesterId
+            : uploadTargetSemId;
+        return destId === sem.id;
+      });
+
+      if (itemsForSem.length === 0) return sem;
+      touchedSemesters.add(sem.id);
+
+      const updatedCourses = sem.courses.map((c) => {
+        const cNorm = normKey(c.code);
+        const match = itemsForSem.find(
+          (item) =>
+            (item.courseId && item.courseId === c.id) ||
+            (cNorm && normKey(item.code) === cNorm)
+        );
+        if (!match) return c;
+        updatedCount++;
+        return {
+          ...c,
+          score: match.score,
+          grade: match.grade,
+        };
+      });
+
+      // Add any custom/extra courses not already in this semester
+      const existingNorms = new Set(updatedCourses.map((c) => normKey(c.code)));
+      const extraRows: CgpaCourseRow[] = [];
+      for (const item of itemsForSem) {
+        const iNorm = normKey(item.code);
+        if (
+          (item.courseId && updatedCourses.some((c) => c.id === item.courseId)) ||
+          (iNorm && existingNorms.has(iNorm))
+        ) {
+          continue;
+        }
+        addedCount++;
+        extraRows.push({
+          id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          code: item.code,
+          title: item.title,
+          units: item.units,
+          score: item.score,
+          grade: item.grade,
+        });
+      }
+
+      return {
+        ...sem,
+        courses: [
+          ...updatedCourses.filter((c) => c.code.trim() !== ""),
+          ...extraRows,
+        ],
+      };
+    });
+
+    const nextData: StudentCgpaData = { ...data, semesters: nextSemesters };
+    updateAndCache(nextData);
+
+    const primarySemId =
+      uploadTargetSemId !== "AUTO"
+        ? uploadTargetSemId
+        : result.detectedSemesterId || Array.from(touchedSemesters)[0];
+    const targetSemObj = nextSemesters.find((s) => s.id === primarySemId);
+    if (targetSemObj) {
+      handleJumpToSemester(targetSemObj);
+    }
+
+    const semStats = targetSemObj
+      ? computeSemesterStats(targetSemObj.courses, nextData.scale)
+      : null;
+    const cumStats = computeCumulativeStats(nextData);
+
+    showMsg(
+      "ok",
+      `Picked ${updatedCount + addedCount} grade(s) into ${targetSemObj?.name || "semester"}! ${
+        semStats ? `Semester GPA: ${semStats.gpa.toFixed(2)} • ` : ""
+      }Cumulative CGPA: ${cumStats.cgpa.toFixed(2)}. Tap Save Grades to sync.`
+    );
+  }
+
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !activeSemester) return;
+    if (!file) return;
+
+    const ext = file.name.toLowerCase().split(".").pop() ?? "";
+    const isImage =
+      file.type.startsWith("image/") ||
+      ["png", "jpg", "jpeg", "webp", "bmp", "gif"].includes(ext);
+
+    setExtracting(true);
+    setExtractPct(5);
+    setExtractStatus(
+      isImage
+        ? "Scanning result image..."
+        : "Extracting courses & grades from document..."
+    );
+
     try {
-      const imported = await parseGradeSheetFile(file, data.scale);
-      if (imported.length === 0) {
-        showMsg(
-          "err",
-          "No valid courses found. Include columns: Course Code, Units, and Grade (A-F) or Score (0-100)."
+      if (isImage) {
+        const result = await extractGradesFromImageFile(
+          file,
+          data.scale,
+          uploadTargetSemId,
+          (pct, label) => {
+            setExtractPct(pct);
+            setExtractStatus(label);
+          }
         );
+        applyExtractedGrades(result);
         return;
       }
-      const nextSemesters = data.semesters.map((s) =>
-        s.id === activeSemester.id
-          ? {
-              ...s,
-              courses: [
-                ...s.courses.filter((c) => c.code.trim() !== ""),
-                ...imported,
-              ],
-            }
-          : s
-      );
-      updateAndCache({ ...data, semesters: nextSemesters });
-      showMsg(
-        "ok",
-        `Uploaded ${imported.length} course(s) into ${activeSemester.name} and calculated GPA/CGPA!`
-      );
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("scale", String(data.scale));
+      formData.append("targetSemesterId", uploadTargetSemId);
+
+      setExtractPct(50);
+      const res = await fetch("/api/student/cgpa/extract", {
+        method: "POST",
+        body: formData,
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        showMsg("err", payload.error || "Failed to extract grades from document.");
+        return;
+      }
+      setExtractPct(100);
+      applyExtractedGrades(payload as ResultExtractionOutput);
     } catch (err) {
       showMsg("err", err instanceof Error ? err.message : "Upload failed.");
     } finally {
+      setExtracting(false);
+      setExtractStatus(null);
+      setExtractPct(0);
       e.target.value = "";
     }
   }
@@ -668,7 +802,7 @@ export function CgpaView({
         </div>
       )}
 
-      {/* Optional Import & Carry-Forward Tools (Top for Easy Access) */}
+      {/* Result Screenshot / Document Upload & Carry-Forward Tools (Top for Easy Access) */}
       <div className="rounded-3xl bg-white p-4 shadow-xs border border-purple-100 space-y-3">
         <button
           type="button"
@@ -678,10 +812,10 @@ export function CgpaView({
           <div>
             <p className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
               <FileUp className="w-4 h-4 text-purple-600" />
-              Upload CSV/Excel Sheet or Carry Forward Prior CGPA
+              Upload Result Image, PDF, Word Doc or Excel
             </p>
             <p className="text-[11px] text-slate-500">
-              Optional bulk grade sheet upload &amp; previous CGPA settings
+              Forgot grades? Upload result screenshot/doc — auto-picks grades &amp; calculates GPA/CGPA
             </p>
           </div>
           <span className="rounded-full bg-[#efe7fd] text-purple-800 px-3 py-1 text-[11px] font-bold shrink-0">
@@ -691,29 +825,73 @@ export function CgpaView({
 
         {showTools && (
           <div className="space-y-3 pt-2 border-t border-slate-100">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-600 font-semibold">
-                Import CSV/Excel into {activeSemester?.name}
-              </p>
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="shrink-0 rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-1.5 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Download className="w-3 h-3" />
-                Template
-              </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+              <div>
+                <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
+                  Target Semester to Fill
+                </label>
+                <select
+                  value={uploadTargetSemId}
+                  onChange={(e) => setUploadTargetSemId(e.target.value)}
+                  className="w-full rounded-xl bg-[#f7f6fa] border border-purple-200 px-3 py-2 text-xs font-bold text-slate-800"
+                >
+                  <option value="AUTO">Auto-Detect Semester from Document</option>
+                  {data.semesters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={handleDownloadTemplate}
+                  className="rounded-full bg-[#efe7fd] hover:bg-purple-200 text-purple-800 px-3 py-2 text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  CSV Template
+                </button>
+              </div>
             </div>
 
-            <label className="flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3 cursor-pointer transition">
-              <FileUp className="w-4 h-4 text-purple-600" />
-              <span className="text-xs font-bold text-slate-700">
-                Tap to upload grade sheet (.xlsx, .xls, .csv)
-              </span>
+            <label
+              className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-purple-200 bg-[#f7f6fa] hover:border-purple-400 p-3.5 text-center transition ${
+                extracting ? "opacity-75 pointer-events-none" : "cursor-pointer"
+              }`}
+            >
+              {extracting ? (
+                <>
+                  <Loader2 className="w-5 h-5 text-purple-600 animate-spin" />
+                  <span className="text-xs font-extrabold text-purple-800">
+                    {extractStatus || "Scanning result..."}
+                  </span>
+                  <div className="w-full max-w-[220px] h-1.5 rounded-full bg-purple-100 overflow-hidden mt-0.5">
+                    <div
+                      className="h-full brand-gradient transition-all duration-300"
+                      style={{ width: `${extractPct}%` }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2 text-purple-700">
+                    <FileUp className="w-4 h-4" />
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-extrabold text-slate-800">
+                    Tap to upload Result Screenshot, PDF, Word (.docx) or Excel
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    Supports PNG, JPG, PDF, DOCX, XLSX, CSV
+                  </span>
+                </>
+              )}
               <input
                 type="file"
-                accept=".csv,.xlsx,.xls"
+                accept="image/*,.pdf,.docx,.xlsx,.xls,.csv"
                 onChange={handleFileUpload}
+                disabled={extracting}
                 className="hidden"
               />
             </label>
